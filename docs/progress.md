@@ -1,5 +1,13 @@
 # 진행 현황 — NexysDraft
 
+## 2026-12-07 draft5o (더블클릭하면 0.4.13이 열린다)
+| 항목 | 판정 | 근거 |
+|---|---|---|
+| 원인: 연결 프로그램 항목은 시작한 exe가 자기 경로로 등록한다. 새 버전을 풀어 두기만 하고 실행하지 않으면 예전 경로 그대로이고, 나중에 옛 버전을 실행하면 다시 옛 경로로 돌아간다 | 확인: 이 PC의 HKCU NexysDraft.dwg = Downloads\NexysDraft-v0.4.13-win64 | |
+| 수정: 보통 시작에서는 더 새 버전이 등록돼 있고 그 파일이 있으면 덮어쓰지 않는다. `--register`는 항상 그 복사본으로 | 완료 | assoc_older_copy_does_not_take_over |
+| 이 PC: v0.4.15를 Downloads\NexysDraft-v0.4.15-win64에 풀고 --register → .dwg/.dxf 기본 프로그램 = v0.4.15 (AssocQueryString) | 완료 | |
+| 셀프테스트 / v0.4.15 배포 | PASS 91 · FAIL 0 / 완료 | work/gates/d5o_selftest.txt |
+
 ## 2026-12-07 draft5n (동료 보고: 한 도면이 "원 하나만" 보인다, nanoCAD에서는 정상)
 | 항목 | 판정 | 근거 |
 |---|---|---|
