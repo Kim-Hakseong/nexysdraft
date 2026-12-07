@@ -1,5 +1,13 @@
 # 진행 현황 — NexysDraft
 
+## 2026-12-07 draft5n (동료 보고: 한 도면이 "원 하나만" 보인다, nanoCAD에서는 정상)
+| 항목 | 판정 | 근거 |
+|---|---|---|
+| 원인 1: 반지름 1.96e13, 각도 범위 1.6e-10°인 ARC(거의 직선인 조각)를 화면 쪽이 "1e-9° 미만 = 완전한 원"으로 그림 → 지름 3.9e13짜리 원, 전체 보기가 그 원만 잡음 | 수정: 각도가 같을 때만 원(엔진 Tess.Arc와 같은 규칙) | arc_near_zero_sweep_is_short, D5nTests.Near_Zero_Sweep_Arc_Is_A_Short_Piece |
+| 원인 2: 도면에서 멀리 떨어진 객체(뷰 블록 106개·문자, x 15만·y 23만)가 있어 전체 보기로 열면 도면이 구석의 점 | 수정: 파일에 저장된 뷰가 도면의 일부만 담으면 그 뷰로 연다(nanoCAD·AutoCAD와 같은 화면). 저장된 뷰가 도면 전체를 담으면 전처럼 전체 보기 | open_on_saved_view, open_without_view_frames_extents, D5nTests.Saved_View_Is_Read_In_World_Coordinates, 보고 도면 캡처와 nanoCAD 5 창 비교(work/elec, 비공개) |
+| 셀프테스트 / dotnet test | PASS 90 · FAIL 0 / 65 | work/gates/d5n_selftest.txt |
+| v0.4.14 배포 | 완료 | |
+
 ## 2026-11-13 draft5m (흑백 PDF / 굵은 선이 화면에 안 나옴 / 연결 프로그램)
 | 항목 | 판정 | 근거 |
 |---|---|---|

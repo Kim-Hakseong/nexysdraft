@@ -220,6 +220,7 @@ public static class SelfTest
         await TrimModesAsync(w);
         await GripsAsync(w);
         await WideAssocAsync(w);
+        await OpenViewAsync(w);
         await LangPanelsAsync(w);
         await HostKeysAsync(w);
         await CanvasThemeAsync(w);
@@ -534,6 +535,40 @@ public static class SelfTest
         // NEW from the header button: an empty, untitled drawing that takes a line at once
         var nw = await JS(w, "document.querySelector('.hdr-tools [data-a=new]').click(); await nx.test.settle(400); const n0 = nx.test.doc() ? nx.test.doc().order.length : -1; const name = nx.test.state().file ? nx.test.state().file.name : null; await nx.test.cmd('l'); await nx.test.cmd('0,0'); await nx.test.cmd('50,20'); await nx.test.key('Escape'); await nx.test.settle(250); return { n0, name, n1: nx.test.doc().order.length, rail: !!document.querySelector('[data-a=new].pill') };");
         GB("new_drawing_button", nw.GetProperty("n0").GetInt32() == 0 && nw.GetProperty("n1").GetInt32() == 1 && nw.GetProperty("name").GetString() == "untitled.dxf" && nw.GetProperty("rail").GetBoolean() && e.Doc!.Entities.Count == 1, nw.GetRawText());
+    }
+
+    // ================================================================== draft5n: a drawing opened as "one circle" — a near-zero-sweep ARC drawn as a full circle; open on the view saved in the file
+    static async Task OpenViewAsync(MainWindow w)
+    {
+        Core.Model.Document Make(bool withView, out string arcHandle)
+        {
+            var d = Core.Model.Document.CreateNew(); var ed = new Core.Edit.Editor(d);
+            for (int i = 0; i <= 10; i++) { ed.AddLine(i * 10, 0, i * 10, 100, "0"); ed.AddLine(0, i * 10, 100, i * 10, "0"); }   // the sheet: 0…100
+            ed.AddLine(5000, 5000, 5100, 5000, "0");                                                                               // a leftover far away
+            // a nearly straight piece written as an ARC with a huge radius (the colleague's file: r = 1.96e13, sweep 1.6e-10°), ending near (40, 50)
+            arcHandle = ed.Add(new Core.Model.Arc { Center = new Core.Model.V3(19639270000040.0, 50), Radius = 19639270000000.0, StartDeg = 179.9999999999444, EndDeg = 180.0000000001077 }, "0").Added[0].e.Handle;
+            d.RawTables.RemoveAll(t => t.Name.Equals("VPORT", StringComparison.OrdinalIgnoreCase));
+            if (withView) { var vp = new Core.Model.RawTable { Name = "VPORT" }; vp.Entries.Add(new List<Core.Model.Group> { new(0, "VPORT"), new(2, "*Active"), new(70, "0"), new(12, "-950"), new(22, "-950"), new(16, "0.0"), new(26, "0.0"), new(36, "1.0"), new(17, "1000"), new(27, "1000"), new(37, "0.0"), new(40, "120"), new(41, "1.5"), new(51, "0.0") }); d.RawTables.Add(vp); }
+            return d;
+        }
+        string dir = Path.Combine(OutDir, "files"); Directory.CreateDirectory(dir);
+        var dv = Make(true, out string ha); string pv = Path.Combine(dir, "saved_view.dxf"); Core.Dxf.DxfWriter.Write(dv, pv, Core.Dxf.DxfWriter.Mode.R2000, Core.Dxf.FontCompat.Plan(dv), false, true);
+        await Open(w, pv);
+        var r = await JS(w, $"await nx.test.settle(200); const v = nx.test.view; const g = nx.test.doc().geomOf('{ha}'); const b = nx.test.doc().bbox; return {{ on: v.openedOn, cx: v.view.cx, cy: v.view.cy, hView: v.view.h / v.view.scale, arc: g.bbox, bbox: b }};");
+        var arc = Arr(r.GetProperty("arc")); var bb = Arr(r.GetProperty("bbox"));
+        bool arcOk = arc.Length == 4 && arc[2] - arc[0] < 1 && arc[3] - arc[1] < 100 && Math.Abs(arc[0] - 40) < 0.1;
+        bool bbOk = bb.Length == 4 && bb[2] - bb[0] < 6000 && bb[3] - bb[1] < 6000;
+        GB("arc_near_zero_sweep_is_short", arcOk && bbOk, $"arc r 1.96e13, sweep 1.6e-10°: bbox [{string.Join(", ", arc.Select(x => x.ToString("0.###")))}] (want a short piece at x 40, not a circle 3.9e13 wide); drawing extents [{string.Join(", ", bb.Select(x => x.ToString("0.#")))}]");
+        double hv = r.GetProperty("hView").GetDouble();
+        GB("open_on_saved_view", r.GetProperty("on").GetString() == "saved" && Math.Abs(r.GetProperty("cx").GetDouble() - 50) < 1e-6 && Math.Abs(r.GetProperty("cy").GetDouble() - 50) < 1e-6 && hv >= 120 - 1e-6 && hv < 200,
+            $"opened on {r.GetProperty("on").GetString()} at {r.GetProperty("cx").GetDouble():0.###}, {r.GetProperty("cy").GetDouble():0.###}, visible height {hv:0.#} (want the saved view: centre 50, 50, height 120 — not the extents with the far leftover at 5000)");
+        await Shot(w, "18_open_saved_view");
+        // no saved view → the extents (the far leftover included); "zoom extents" still frames everything
+        var dn = Make(false, out _); string pn = Path.Combine(dir, "no_view.dxf"); Core.Dxf.DxfWriter.Write(dn, pn, Core.Dxf.DxfWriter.Mode.R2000, Core.Dxf.FontCompat.Plan(dn), false, true);
+        await Open(w, pn);
+        var r2 = await JS(w, "await nx.test.settle(200); const v = nx.test.view; const on = v.openedOn, cx = v.view.cx; const sv = nx.test.doc().savedView; return { on, cx, sv: !!sv };");
+        // the writer gives a file without a view a view around the extents; a saved view that holds the whole drawing opens on the extents (fills the screen)
+        GB("open_without_view_frames_extents", r2.GetProperty("on").GetString() == "extents" && Math.Abs(r2.GetProperty("cx").GetDouble() - 2550) < 60, r2.GetRawText() + " (want centre x ≈ 2550: the sheet 0…100 and the leftover at 5000…5100)");
     }
 
     // ================================================================== draft5m: polylines with width are filled, PDF options dialog, "Open with" registration and the default-program question

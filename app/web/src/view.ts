@@ -95,13 +95,29 @@ export class CanvasView {
   }
   resize() { const r = this.wrap.getBoundingClientRect(); this.view.w = Math.max(1, r.width); this.view.h = Math.max(1, r.height); this.view.dpr = window.devicePixelRatio || 1; this.invalidate(); }
   invalidate() { this.needDraw = true; }
-  setDoc(doc: Doc | null) { this.doc = doc; this.rend.setDoc(doc); this.selection.clear(); this.cancel(); this.hint.style.display = doc ? 'none' : ''; if (doc) this.zoomExtents(); this.viewStack = []; this.invalidate(); }
+  setDoc(doc: Doc | null) { this.doc = doc; this.rend.setDoc(doc); this.selection.clear(); this.cancel(); this.hint.style.display = doc ? 'none' : ''; if (doc) this.openView(); this.viewStack = []; this.invalidate(); }
   setDark(d: boolean) { this.dark = d; this.rend.dark = d; this.wrap.classList.toggle('cv-dark', d); this.wrap.classList.toggle('cv-light', !d); this._tok = null; this.invalidate(); }
 
   // ---------------------------------------------------------------- viewport
   /** Remember the current view for ZOOM Previous (Z P). */
   pushView() { const v = this.view; const top = this.viewStack[this.viewStack.length - 1]; if (top && top.cx === v.cx && top.cy === v.cy && top.scale === v.scale) return; this.viewStack.push({ cx: v.cx, cy: v.cy, scale: v.scale }); if (this.viewStack.length > 30) this.viewStack.shift(); }
   zoomPrevious() { const p = this.viewStack.pop(); if (!p) { this.say('ZOOM Previous — no previous view'); return; } this.view.cx = p.cx; this.view.cy = p.cy; this.view.scale = p.scale; this.invalidate(); }
+  /** The view a drawing opens on: the view saved in the file (as AutoCAD and nanoCAD do) when it shows part of the drawing but not all of it; else the extents.
+   *  draft5n: a drawing with view blocks far from the sheet (Mechanical / Inventor leftovers) opened as a speck in the corner while nanoCAD showed the sheet. */
+  openView() {
+    const sv = this.doc?.savedView, b = this.doc?.bbox;
+    if (sv && b) {
+      const [cx, cy, h, asp] = sv; const w = h * asp;
+      const sees = cx + w / 2 >= b[0] && cx - w / 2 <= b[2] && cy + h / 2 >= b[1] && cy - h / 2 <= b[3];
+      // a saved view that holds the whole drawing is only a looser frame: the extents fill the screen better (u01 / u04 / u06 open as before).
+      // A saved view that leaves something out is the user's sheet, with leftovers far away: open there.
+      const holdsAll = cx - w / 2 <= b[0] && cx + w / 2 >= b[2] && cy - h / 2 <= b[1] && cy + h / 2 >= b[3];
+      if (sees && !holdsAll) { this.view.scale = Math.min(this.view.w / w, this.view.h / h); this.view.cx = cx; this.view.cy = cy; this.openedOn = 'saved'; this.invalidate(); return; }
+    }
+    this.openedOn = 'extents'; this.zoomExtents();
+  }
+  /** How the current drawing was first shown: 'saved' view of the file or 'extents' (self-test). */
+  openedOn: 'saved' | 'extents' = 'extents';
   zoomExtents() {
     this.pushView();
     const b = this.doc?.bbox; if (!b) { this.view.cx = 0; this.view.cy = 0; this.view.scale = 1; this.invalidate(); return; }

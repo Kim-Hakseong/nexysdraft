@@ -312,6 +312,23 @@ public sealed class DxfWriter
     /// drawing as a dot, which nanoCAD and TrueView users read as "the file does not open"). Without one, the view frames the geometry itself.</summary>
     (double cx, double cy, double h, double aspect) ActiveView(RawTable? vp)
     {
+        var sv = SavedView(_doc);
+        if (sv != null)
+        {
+            var (x, y, h, asp) = sv.Value; var gb = Geometry.Bounds.Of(_doc);
+            // a view that shows none of the geometry (saved while a layout was current, or a stale record) would open as an empty screen
+            bool sees = gb == null || (x + h * asp / 2 >= gb.Value.x0 && x - h * asp / 2 <= gb.Value.x1 && y + h / 2 >= gb.Value.y0 && y - h / 2 <= gb.Value.y1);
+            if (sees) return sv.Value;
+        }
+        var bb = Geometry.Bounds.Of(_doc);
+        if (bb != null) { var q = bb.Value; double w = Math.Max(1e-6, q.x1 - q.x0), hh = Math.Max(1e-6, q.y1 - q.y0); return ((q.x0 + q.x1) / 2, (q.y0 + q.y1) / 2, Math.Max(hh, w / 1.5) * 1.1, 1.5); }
+        return (50, 50, 110, 1.5);
+    }
+    /// <summary>The model view the file was saved with (VPORT *Active): centre in world coordinates, height, width / height. Null when there is none,
+    /// it is not a plan view, or its numbers are unusable. Other CAD programs open the drawing on this view (draft5n); the page does too.</summary>
+    public static (double cx, double cy, double h, double aspect)? SavedView(Document doc)
+    {
+        var vp = doc.RawTables.FirstOrDefault(t => t.Name.Equals("VPORT", StringComparison.OrdinalIgnoreCase));
         var rec = vp?.Entries.FirstOrDefault(e => e.Any(g => g.Code == 2 && g.Value.Trim().Equals("*Active", StringComparison.OrdinalIgnoreCase)));
         if (rec != null)
         {
@@ -323,15 +340,10 @@ public sealed class DxfWriter
             if (plan && cx != null && cy != null && h is > 1e-9 and < 1e12)
             {
                 double x = cx.Value + (F(17) ?? 0), y = cy.Value + (F(27) ?? 0), asp = a is > 0.05 and < 50 ? a.Value : 1.5;
-                var gb = Geometry.Bounds.Of(_doc);
-                // a view that shows none of the geometry (saved while a layout was current, or a stale record) would open as an empty screen
-                bool sees = gb == null || (x + h.Value * asp / 2 >= gb.Value.x0 && x - h.Value * asp / 2 <= gb.Value.x1 && y + h.Value / 2 >= gb.Value.y0 && y - h.Value / 2 <= gb.Value.y1);
-                if (sees && Math.Abs(x) < 1e12 && Math.Abs(y) < 1e12) return (x, y, h.Value, asp);
+                if (Math.Abs(x) < 1e12 && Math.Abs(y) < 1e12) return (x, y, h.Value, asp);
             }
         }
-        var bb = Geometry.Bounds.Of(_doc);
-        if (bb != null) { var q = bb.Value; double w = Math.Max(1e-6, q.x1 - q.x0), hh = Math.Max(1e-6, q.y1 - q.y0); return ((q.x0 + q.x1) / 2, (q.y0 + q.y1) / 2, Math.Max(hh, w / 1.5) * 1.1, 1.5); }
-        return (50, 50, 110, 1.5);
+        return null;
     }
     (V3 min, V3 max) Extents()
     {

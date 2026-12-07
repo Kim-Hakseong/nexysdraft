@@ -21,6 +21,7 @@ public static class PageDoc
             ["styles"] = doc.Styles.Select(s => new { name = s.Name, font = s.Font, ttf = s.TrueTypeFamily, big = s.BigFont, wf = s.WidthFactor }).ToList(),
             ["ltypes"] = doc.Linetypes.Select(l => new { name = l.Name, pattern = l.Pattern }).ToList(),
             ["ltscale"] = doc.HeaderDouble("$LTSCALE", 1),
+            ["view"] = Dxf.DxfWriter.SavedView(doc) is { } sv ? new[] { sv.cx, sv.cy, sv.h, sv.aspect } : null,
             ["blocks"] = doc.Blocks.Where(kv => !kv.Value.IsLayout).ToDictionary(kv => kv.Key, kv => (object)new { name = kv.Value.Name, bx = kv.Value.Base.X, by = kv.Value.Base.Y, ents = kv.Value.Entities.Select(e => Record(e, doc, fontOf)).Where(r => r != null).ToList() }),
             ["ents"] = doc.Entities.Where(e => !e.PaperSpace).Select(e => Record(e, doc, fontOf)).Where(r => r != null).ToList(),
             ["counts"] = doc.TypeCounts,

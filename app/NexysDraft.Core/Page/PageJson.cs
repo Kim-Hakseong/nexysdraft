@@ -27,6 +27,7 @@ public static class PageJson
         w.WritePropertyName("ltypes"); w.WriteStartArray();
         foreach (var l in doc.Linetypes) { w.WriteStartObject(); w.WriteString("name", l.Name); w.WritePropertyName("pattern"); w.WriteStartArray(); foreach (var p in l.Pattern) w.WriteNumberValue(p); w.WriteEndArray(); w.WriteEndObject(); }
         w.WriteEndArray();
+        if (Dxf.DxfWriter.SavedView(doc) is { } sv) { w.WritePropertyName("view"); w.WriteStartArray(); Num(w, sv.cx); Num(w, sv.cy); Num(w, sv.h); Num(w, sv.aspect); w.WriteEndArray(); }   // the view the file opens on in other CAD programs
         w.WritePropertyName("blocks"); w.WriteStartObject();
         foreach (var kv in doc.Blocks) { if (kv.Value.IsLayout) continue; w.WritePropertyName(kv.Key); WriteBlock(w, kv.Value, doc, fontOf); }
         w.WriteEndObject();

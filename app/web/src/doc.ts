@@ -42,10 +42,13 @@ export class Doc {
   ver = 0;
   /** Linetype patterns by lower-case name (dash > 0, gap < 0, dot 0) and the global scale $LTSCALE. */
   ltypes = new Map<string, number[]>(); ltscale = 1;
+  /** The model view the file was saved with: centre x, y, height, width / height (VPORT *Active) — null when none. */
+  savedView: [number, number, number, number] | null = null;
 
   load(snap: any) {
     this.ents.clear(); this.order = []; this.blocks.clear(); this.geom.clear(); this.layers = snap.layers ?? []; this.layerMap.clear(); for (const l of this.layers) this.layerMap.set(l.name.toLowerCase(), l);
     for (const [k, b] of Object.entries<any>(snap.blocks ?? {})) this.blocks.set(k.toLowerCase(), b as Block);
+    this.savedView = Array.isArray(snap.view) && snap.view.length === 4 && snap.view.every((n: any) => Number.isFinite(n)) && snap.view[2] > 0 ? snap.view : null;
     this.ltypes.clear(); for (const t of (snap.ltypes ?? []) as { name: string; pattern: number[] }[]) if (t.pattern && t.pattern.length >= 2) this.ltypes.set(t.name.toLowerCase(), t.pattern); this.ltscale = snap.ltscale > 0 ? snap.ltscale : 1;
     for (const e of snap.ents as Ent[]) { this.ents.set(e.h, e); this.order.push(e.h); }
     this.counts = snap.counts ?? {}; this.unknown = snap.unknown ?? 0; this.path = snap.path ?? ''; this.version = snap.version ?? ''; this.codepage = snap.codepage ?? '';
@@ -341,7 +344,9 @@ export function mul(a: number[], b: number[]): number[] {
   return [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
 }
 export function arcPts(cx: number, cy: number, r: number, a0: number, a1: number): number[] {
-  let sw = a1 - a0; if (sw <= 0) sw += 360; if (Math.abs(a1 - a0) < 1e-9) sw = 360;
+  // full circle only when the angles are equal (as in the engine, Tess.Arc). A tiny positive sweep is a real, short arc: files carry nearly straight
+  // pieces as arcs with a huge radius (draft5n: r = 1.96e13, sweep 1.6e-10° — drawn as a circle 19.6 trillion units wide, "zoom extents" showed only it)
+  let sw = a1 - a0; if (sw <= 0) sw += 360;
   const n = Math.max(4, Math.min(96, Math.ceil(sw / 360 * 64))); const out: number[] = [];
   for (let i = 0; i <= n; i++) { const a = (a0 + sw * i / n) * Math.PI / 180; out.push(cx + r * Math.cos(a), cy + r * Math.sin(a)); }
   return out;
