@@ -60,8 +60,23 @@ public static class FileAssoc
     }
 
     /// <summary>Register the running exe for the current user and tell the shell. Never throws.</summary>
-    public static bool RegisterCurrentUser()
+    /// <summary>The exe the "Open with" entry points to now (HKCU NexysDraft.dwg), or null.</summary>
+    public static string? RegisteredExe()
     {
+        try { using var k = Registry.CurrentUser.OpenSubKey($@"Software\Classes\{ProgId(".dwg")}\shell\open\command"); var c = k?.GetValue(null) as string; if (c == null) return null; int q = c.IndexOf('"', 1); return c.StartsWith('"') && q > 1 ? c[1..q] : c.Split(' ')[0]; } catch { return null; }
+    }
+    /// <summary>Product version of an exe ("0.4.14"), or null.</summary>
+    public static string? VersionOf(string exe) { try { return File.Exists(exe) ? FileVersionInfo.GetVersionInfo(exe).ProductVersion?.Split('+')[0] : null; } catch { return null; } }
+    /// <summary>True when <paramref name="other"/> is a newer version than <paramref name="mine"/> ("0.4.14" &gt; "0.4.9").</summary>
+    public static bool IsNewer(string? other, string mine) => other != null && Version.TryParse(other.Split('-')[0], out var o) && Version.TryParse(mine.Split('-')[0], out var m) && o > m;
+
+    /// <summary>Register the running exe for the current user and tell the shell. Never throws.
+    /// On a normal start (<paramref name="force"/> false) an older copy does not take the entry from a newer one that still exists
+    /// (draft5o: v0.4.13 kept opening the double-clicked files after v0.4.14 came out — the copies sit side by side in Downloads).</summary>
+    public static bool RegisterCurrentUser(bool force = false)
+    {
+        if (!force && RegisteredExe() is { } cur && !string.Equals(Path.GetFullPath(cur), Path.GetFullPath(ExePath), StringComparison.OrdinalIgnoreCase) && IsNewer(VersionOf(cur), AppInfo.Version))
+        { Diag.Trace($"file association kept: {cur} ({VersionOf(cur)}) is newer than {AppInfo.Version}"); return true; }
         try { bool ch = Register(Registry.CurrentUser, ExePath); if (ch) { SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); Diag.Trace("file association registered: " + ExePath); } return true; }
         catch (Exception ex) { Diag.Trace("file association failed " + ex.Message); return false; }
     }
@@ -95,7 +110,7 @@ public static class FileAssoc
     public static int Run(string[] args)
     {
         if (args.Contains("--unregister")) { UnregisterCurrentUser(); Console.WriteLine("NexysDraft: file associations removed (.dwg, .dxf)."); return 0; }
-        bool ok = RegisterCurrentUser();
+        bool ok = RegisterCurrentUser(force: true);   // asked for by name: this copy, whatever version holds the entry
         Console.WriteLine(ok ? "NexysDraft: listed under \"Open with\" for .dwg and .dxf → " + ExePath : "NexysDraft: registration failed.");
         foreach (var ext in Exts) Console.WriteLine($"  {ext}: default program = {(DefaultExe(ext) is { Length: > 0 } d ? d : "(none)")}");
         return ok ? 0 : 1;

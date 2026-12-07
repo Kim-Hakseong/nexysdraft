@@ -606,6 +606,8 @@ public static class SelfTest
             GB("assoc_register_open_with", first && !second && cmd == "\"C:\\Apps\\NexysDraft\\NexysDraft.exe\" \"%1\"" && ow && cap == @"Software\NexysDraft\Capabilities" && gone, $"first write {first}, second write changes nothing {!second}, command {cmd}, OpenWithProgids {ow}, RegisteredApplications {cap}, removed again {gone}");
         }
         Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(@"Software\NexysDraft\SelfTest", false);
+        bool vOk = FileAssoc.IsNewer("0.4.14", "0.4.13") && FileAssoc.IsNewer("0.4.14", "0.4.9") && !FileAssoc.IsNewer("0.4.13", "0.4.14") && !FileAssoc.IsNewer("0.4.14", "0.4.14") && !FileAssoc.IsNewer(null, "0.4.14") && FileAssoc.VersionOf(FileAssoc.ExePath) == AppInfo.Version;
+        GB("assoc_older_copy_does_not_take_over", vOk, $"0.4.14 newer than 0.4.13 / 0.4.9, not the other way; this exe reads as {FileAssoc.VersionOf(FileAssoc.ExePath)} (want {AppInfo.Version}). A normal start leaves the entry to a newer copy; --register always takes it");
         var ap = await JS(w, "await window.nxDefaultPrompt(true); await nx.test.settle(60); const m = document.querySelector('.assoc'); const r = { open: !!m, set: !!document.querySelector('.assoc [data-b=set]'), never: !!document.querySelector('.assoc [data-f=never]') }; const l = document.querySelector('.assoc [data-b=later]'); if (l) l.click(); return { ...r, closed: !document.querySelector('.assoc') };");
         GB("assoc_default_question", ap.GetProperty("open").GetBoolean() && ap.GetProperty("set").GetBoolean() && ap.GetProperty("never").GetBoolean() && ap.GetProperty("closed").GetBoolean(), ap.GetRawText() + " (the question is not asked by itself in automation runs)");
     }
