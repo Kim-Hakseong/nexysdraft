@@ -1,5 +1,14 @@
 # 진행 현황 — NexysDraft
 
+## 2026-12-08 draft5r (0.4.17에서도 시트 위에 떠 있는 치수 1099·1006)
+| 항목 | 판정 | 근거 |
+|---|---|---|
+| draft5q의 "nanoCAD에도 있으니 문제 아님"은 틀림: nanoCAD도 같은 LibreDWG DXF를 읽음. 원본 DWG를 TrueView 2027로 열면 시트 위는 비어 있음 | 정정 | TrueView 창 PrintWindow 캡처(work/elec2, 비공개) |
+| 원인: dwg2dxf가 x나 y가 정확히 0인 치수 블록 이동량(그룹 12)을 빠뜨림 — out_dxf.c FIELD_2RD0의 `x != 0 && y != 0`. 이 도면의 두 치수가 (0, −1445.77) | 확인 | LibreDWG 소스 33bfac15, dwgread JSON clone_ins_pt |
+| 수정: 그룹 12가 없고 블록의 Defpoints POINT가 한 성분이 0인 평행 이동으로만 정의점에 맞으면 그 이동을 되돌림 | 수정: 두 치수가 왼쪽 캐비닛 안으로(TrueView와 같음) | dim_shift_dropped_by_dwg2dxf_restored, D5qTests 2개 |
+| 잘못 복원 없음: DXF 856개 중 치수 있는 163개, 복원은 보고 도면(과 복사본)뿐 | 확인 | scratch olechk |
+| 셀프테스트 / dotnet test | PASS 95 · FAIL 0 / 79 통과 | work/gates/d5r_selftest.txt |
+
 ## 2026-12-08 draft5q (전기도면: RITTAL 로고 OLE 그리기, 아직 미흡한 부분)
 | 항목 | 판정 | 근거 |
 |---|---|---|
@@ -8,7 +17,7 @@
 | REGION: ACIS SAT(암호화 텍스트)의 모서리를 선·호로. LibreDWG가 4 KB마다 숫자 중간에서 끊은 레코드를 이어 붙임(안 하면 길이 1e12 선) | 수정: 218개 모두, 긴 선 0개 | region_leader_drawn, D5qTests.Region_Edges_From_Encrypted_Sat_Broken_Inside_A_Number |
 | LEADER: 경로 + 채운 화살표(DIMASZ × DIMSCALE) | 수정 | region_leader_drawn, D5qTests.Leader_Is_Its_Path_With_A_Filled_Arrow_Of_Dimasz_Times_Dimscale |
 | 셀프테스트 / dotnet test | PASS 94 · FAIL 0 / 77 통과 | work/gates/d5q_selftest.txt |
-| 문제 아님: 시트 밖 치수 1099·1006(nanoCAD에도 있음), 오른쪽 시트 틀 색(1픽셀 겹침뿐) | 확인 | nanoCAD 캡처·픽셀 표본(비공개) |
+| 문제 아님: 오른쪽 시트 틀 색(1픽셀 겹침뿐). ~~시트 밖 치수 1099·1006~~ → draft5r에서 틀린 판정으로 정정 | 확인 | 픽셀 표본(비공개) |
 | 남음: WIPEOUT·IMAGE(외부 파일)·그리기 순서 | 백로그 | next.md |
 | v0.4.17 배포, 이 PC: Downloads\NexysDraft-v0.4.17-win64에 풀고 --register (.dwg → v0.4.17) | 완료 | zip SHA256 9B881729… |
 

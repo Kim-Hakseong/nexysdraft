@@ -70,3 +70,9 @@
 | # | 현상 | 근거 | 우회 |
 |---|---|---|---|
 | 13 | dxf2dwg(master 33bfac15)가 `1001 ACAD` xdata의 APPID 참조를 DWG에 항상 핸들 0x12로 쓴다. ACAD 외 앱 이름은 0 | dwgread JSON eed handle `[5,1,18]` / `[..,0]`, ODA `_APP12` / `_APP0` (u01·u04·u07, 표 순서·핸들을 바꿔도 같음) | R2000 라이터가 ACAD APPID에 핸들 12를 준다. 12가 쓰이면 경고. ACAD 외 xdata는 끊긴 채 남음(읽기 오류 아님) |
+
+## draft5q (2026-12-08) — dwg2dxf가 DXF에서 빠뜨리거나 깨뜨리는 것 (확정: 소스 33bfac15, 보고 도면)
+- **DIMENSION 그룹 12(clone_ins_pt)**: `src/dwg.spec`의 `FIELD_2RD0 (clone_ins_pt, 12)`가 `src/out_dxf.c:857`의 `if (dxf && _obj->nam.x != 0.0 && _obj->nam.y != 0.0)`로 펼쳐진다 — `||`가 아니라 `&&`라서 x나 y 중 하나가 정확히 0인 이동량은 쓰이지 않는다. 보고 도면: DWG의 치수 133개가 이동량을 가졌고 DXF에 빠진 2개가 정확히 (0, −1445.77)이다. NexysDraft는 읽을 때 치수 블록 안 Defpoints POINT로 되돌린다(DxfReader.RestoreDimensionShifts).
+- **ACIS SAT(REGION·3DSOLID·BODY 그룹 1/3)**: 4 KB 단위로 끊어 그룹 1을 새로 시작한다 — 숫자 한가운데서도. '#'으로 끝나지 않은 줄은 다음 줄에 이어 붙여 읽는다(UnknownShapes).
+- **OLE2FRAME 그룹 10/11**: 틀 위치가 아닌 값이 나온다. 틀은 그룹 310 데이터 앞머리의 모서리 좌표에서 읽는다(UnknownShapes.FrameCorners).
+- nanoCAD 5도 같은 DXF를 읽으므로 이 세 가지는 nanoCAD 비교로는 드러나지 않는다. 기준은 DWG TrueView 2027(원본 DWG를 AutoCAD 엔진으로).
