@@ -10,6 +10,7 @@
 | 셀프테스트 / dotnet test | PASS 94 · FAIL 0 / 77 통과 | work/gates/d5q_selftest.txt |
 | 문제 아님: 시트 밖 치수 1099·1006(nanoCAD에도 있음), 오른쪽 시트 틀 색(1픽셀 겹침뿐) | 확인 | nanoCAD 캡처·픽셀 표본(비공개) |
 | 남음: WIPEOUT·IMAGE(외부 파일)·그리기 순서 | 백로그 | next.md |
+| v0.4.17 배포, 이 PC: DownloadsNexysDraft-v0.4.17-win64에 풀고 --register (.dwg → v0.4.17) | 완료 | zip SHA256 9B881729… |
 
 ## 2026-12-08 draft5p (전기도면: 원은 사라졌지만 치수 조각이 엉뚱한 곳에 보인다)
 | 항목 | 판정 | 근거 |
