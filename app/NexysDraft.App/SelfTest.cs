@@ -221,6 +221,7 @@ public static class SelfTest
         await GripsAsync(w);
         await WideAssocAsync(w);
         await OpenViewAsync(w);
+        await UnknownShapesAsync(w);
         await LangPanelsAsync(w);
         await HostKeysAsync(w);
         await CanvasThemeAsync(w);
@@ -581,6 +582,62 @@ public static class SelfTest
         bool dimOk = db3.Length == 4 && db3[0] > -10 && db3[2] < 110 && db3[1] > -10 && db3[3] < 40 && db3[2] - db3[0] > 90;
         bool allOk = ab3.Length == 4 && ab3[2] - ab3[0] < 200 && ab3[3] - ab3[1] < 200;
         GB("dim_block_offset_drawn_in_place", dimOk && allOk, $"dimension 0…100 with its block stored 23927 / −12195 away and group 12 = the shift: drawn at [{string.Join(", ", db3.Select(x => x.ToString("0.#")))}], drawing extents [{string.Join(", ", ab3.Select(x => x.ToString("0.#")))}] (want both around 0…100, 0…25)");
+    }
+
+    // ================================================================== draft5q: OLE2FRAME picture (title block logo), REGION edges (ACIS), LEADER arrow
+    static async Task UnknownShapesAsync(MainWindow w)
+    {
+        static void W32(byte[] b, int o, uint v) => System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(o), v);
+        static void W16(byte[] b, int o, int v) => System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(o), (ushort)v);
+        // 20 × 20 BMP: top half red, bottom half blue → \x01Ole10Native in a one-stream compound file → OLE2FRAME blob with the frame (0,0)–(100,100)
+        int bw = 20, stride = 60; var bmp = new byte[54 + stride * bw]; bmp[0] = (byte)'B'; bmp[1] = (byte)'M'; W32(bmp, 2, (uint)bmp.Length); W32(bmp, 10, 54); W32(bmp, 14, 40); W32(bmp, 18, 20); W32(bmp, 22, 20); W16(bmp, 26, 1); W16(bmp, 28, 24);
+        for (int row = 0; row < bw; row++) for (int x = 0; x < bw; x++) { int o = 54 + row * stride + x * 3; if (row < 10) bmp[o] = 255; else bmp[o + 2] = 255; }   // rows bottom-up: blue below, red above
+        var native = new byte[4096]; W32(native, 0, (uint)bmp.Length); bmp.CopyTo(native, 4);
+        var cfb = new byte[512 * 11]; new byte[] { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1 }.CopyTo(cfb, 0);
+        W16(cfb, 24, 0x3E); W16(cfb, 26, 3); W16(cfb, 28, 0xFFFE); W16(cfb, 30, 9); W16(cfb, 32, 6); W32(cfb, 44, 1); W32(cfb, 48, 1); W32(cfb, 56, 4096); W32(cfb, 60, 0xFFFFFFFE); W32(cfb, 68, 0xFFFFFFFE);
+        for (int i = 0; i < 109; i++) W32(cfb, 76 + i * 4, i == 0 ? 0 : 0xFFFFFFFF);
+        for (int i = 0; i < 128; i++) W32(cfb, 512 + i * 4, 0xFFFFFFFF);
+        W32(cfb, 512, 0xFFFFFFFD); W32(cfb, 516, 0xFFFFFFFE); for (int i = 0; i < 8; i++) W32(cfb, 512 + (2 + i) * 4, i == 7 ? 0xFFFFFFFE : (uint)(3 + i));
+        void Entry(int at, string nm, byte type, uint child, uint start, uint size) { var u = System.Text.Encoding.Unicode.GetBytes(nm); u.CopyTo(cfb, at); W16(cfb, at + 64, u.Length + 2); cfb[at + 66] = type; cfb[at + 67] = 1; W32(cfb, at + 68, 0xFFFFFFFF); W32(cfb, at + 72, 0xFFFFFFFF); W32(cfb, at + 76, child); W32(cfb, at + 116, start); W32(cfb, at + 120, size); }
+        Entry(1024, "Root Entry", 5, 1, 0xFFFFFFFE, 0); Entry(1152, "\u0001Ole10Native", 2, 0xFFFFFFFF, 2, 4096);
+        for (int k = 2; k < 4; k++) { W32(cfb, 1024 + k * 128 + 68, 0xFFFFFFFF); W32(cfb, 1024 + k * 128 + 72, 0xFFFFFFFF); W32(cfb, 1024 + k * 128 + 76, 0xFFFFFFFF); }
+        native.CopyTo(cfb, 1536);
+        var head = new byte[128]; head[0] = 0x80; head[1] = 0x55;
+        double[] corners = { 0, 100, 0, 100, 100, 0, 100, 0, 0, 0, 0, 0 };   // UL, UR, LR, LL
+        for (int i = 0; i < 12; i++) System.Buffers.Binary.BinaryPrimitives.WriteDoubleLittleEndian(head.AsSpan(2 + i * 8), corners[i]);
+        var blob = head.Concat(cfb).ToArray(); var hex = Convert.ToHexString(blob);
+        string G(int c, object v) => c.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" + Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) + "\n";
+        var sb = new System.Text.StringBuilder();
+        sb.Append(G(0, "SECTION")).Append(G(2, "HEADER")).Append(G(9, "$ACADVER")).Append(G(1, "AC1015")).Append(G(9, "$DWGCODEPAGE")).Append(G(3, "ANSI_1252")).Append(G(0, "ENDSEC")).Append(G(0, "SECTION")).Append(G(2, "ENTITIES"));
+        sb.Append(G(0, "OLE2FRAME")).Append(G(5, "1F0")).Append(G(100, "AcDbEntity")).Append(G(8, "0")).Append(G(100, "AcDbOle2Frame")).Append(G(70, 2)).Append(G(3, "OLE"))
+          .Append(G(10, 1.0)).Append(G(20, -1.0)).Append(G(30, 0.0)).Append(G(11, 2.0)).Append(G(21, -2.0)).Append(G(31, 0.0)).Append(G(71, 2)).Append(G(72, 1)).Append(G(73, 2)).Append(G(90, blob.Length));
+        for (int i = 0; i < hex.Length; i += 254) sb.Append(G(310, hex.Substring(i, Math.Min(254, hex.Length - i))));
+        sb.Append(G(1, "OLE"));
+        // REGION: a 50 × 20 rectangle at (150, 0), ACIS text "encrypted" as AutoCAD writes it
+        var sat = new List<string> { "400 17 1 0", "@7 unknown 14 ACIS 4.00 NT 24 Mon Jan 01 00:00:00 2026", "1 9.9999999999999995e-07 1e-10", "body $-1 $-1 $-1 $-1 #" };
+        var pts = new[] { (150, 0), (200, 0), (200, 20), (150, 20) };
+        foreach (var (x, y) in pts) { sat.Add($"point $-1 {x} {y} 0 #"); sat.Add($"vertex $-1 $-1 ${sat.Count - 4} #"); }   // records 1..8: point, vertex pairs
+        for (int i = 0; i < 4; i++) { var (x0, y0) = pts[i]; var (x1, y1) = pts[(i + 1) % 4]; sat.Add($"straight-curve $-1 {x0} {y0} 0 {Math.Sign(x1 - x0)} {Math.Sign(y1 - y0)} 0 I I #"); sat.Add($"edge $-1 ${2 + 2 * i} ${2 + 2 * ((i + 1) % 4)} $-1 ${sat.Count - 4} forward #"); }
+        sat.Add("End-of-ACIS-data");
+        sb.Append(G(0, "REGION")).Append(G(5, "1F1")).Append(G(100, "AcDbEntity")).Append(G(8, "0")).Append(G(100, "AcDbModelerGeometry")).Append(G(70, 1));
+        foreach (var l in sat) sb.Append(G(1, new string(l.Select(c => c <= ' ' ? c : (char)(159 - c)).ToArray()).Replace("^", "^ ")));
+        // LEADER (0,−20) ← (40,−20) with an arrow of DIMASZ 2.5 × DIMSCALE 2 = 5
+        sb.Append(G(0, "LEADER")).Append(G(5, "1F2")).Append(G(100, "AcDbEntity")).Append(G(8, "0")).Append(G(100, "AcDbLeader")).Append(G(3, "Standard")).Append(G(71, 1)).Append(G(72, 0)).Append(G(76, 2))
+          .Append(G(10, 0.0)).Append(G(20, -20.0)).Append(G(30, 0.0)).Append(G(10, 40.0)).Append(G(20, -20.0)).Append(G(30, 0.0))
+          .Append(G(1001, "ACAD")).Append(G(1000, "DSTYLE")).Append(G(1002, "{")).Append(G(1070, 41)).Append(G(1040, 2.5)).Append(G(1070, 40)).Append(G(1040, 2.0)).Append(G(1002, "}"));
+        sb.Append(G(0, "ENDSEC")).Append(G(0, "EOF"));
+        string dir = Path.Combine(OutDir, "files"); Directory.CreateDirectory(dir); string p = Path.Combine(dir, "ole_region_leader.dxf"); File.WriteAllText(p, sb.ToString());
+        await Open(w, p);
+        var r = await JS(w, "await nx.test.settle(200); await nx.test.zoomExtents(); await nx.test.settle(200); const d = nx.test.doc(); const o = d.geomOf('1F0'), g = d.geomOf('1F1'), l = d.geomOf('1F2'); "
+            + "const c = nx.test.view.ovc; const cr = c.getBoundingClientRect(); const px = (x, y) => { const s = nx.test.screenOf(x, y); return Array.from(c.getContext('2d').getImageData(Math.round((s.x - cr.left) * s.dpr), Math.round((s.y - cr.top) * s.dpr), 1, 1).data).slice(0, 3); }; "
+            + "return { imgs: o && o.imgs ? o.imgs.length : 0, p: o && o.imgs ? o.imgs[0].p : [], top: px(50, 75), bottom: px(50, 25), region: g ? g.bbox : [], leaderFills: l ? l.fills.length : 0, leader: l ? l.bbox : [] };");
+        var top = Arr(r.GetProperty("top")); var bot = Arr(r.GetProperty("bottom")); var reg = Arr(r.GetProperty("region")); var ld = Arr(r.GetProperty("leader")); var ip = Arr(r.GetProperty("p"));
+        bool picOk = r.GetProperty("imgs").GetInt32() == 1 && ip.Length == 6 && ip[0] == 0 && ip[1] == 0 && ip[2] == 100 && ip[5] == 100 && top.Length == 3 && top[0] > 200 && top[2] < 60 && bot.Length == 3 && bot[2] > 200 && bot[0] < 60;
+        GB("ole_picture_drawn", picOk, $"OLE2FRAME 20 × 20 bitmap on the frame (0,0)–(100,100) from the OLE header (groups 10/11 say (1,−1)–(2,−2)): images {r.GetProperty("imgs").GetInt32()}, corners [{string.Join(", ", ip)}], pixel at (50,75) rgb {string.Join(",", top)} (want red), at (50,25) {string.Join(",", bot)} (want blue)");
+        bool regOk = reg.Length == 4 && Math.Abs(reg[0] - 150) < 1e-6 && Math.Abs(reg[1]) < 1e-6 && Math.Abs(reg[2] - 200) < 1e-6 && Math.Abs(reg[3] - 20) < 1e-6;
+        bool ldOk = r.GetProperty("leaderFills").GetInt32() == 1 && ld.Length == 4 && Math.Abs(ld[0]) < 1e-4 && Math.Abs(ld[2] - 40) < 1e-4 && Math.Abs(ld[3] - ld[1] - 5.0 / 3) < 1e-4;
+        GB("region_leader_drawn", regOk && ldOk, $"REGION (ACIS 4.00, encrypted) bbox [{string.Join(", ", reg.Select(v => v.ToString("0.###")))}] (want 150,0,200,20); LEADER fills {r.GetProperty("leaderFills").GetInt32()} (want 1 arrow), bbox [{string.Join(", ", ld.Select(v => v.ToString("0.###")))}] (want 0…40, height 5/3 = arrow 5 × 1/6 each side)");
+        await Shot(w, "19_ole_region_leader");
     }
 
     // ================================================================== draft5m: polylines with width are filled, PDF options dialog, "Open with" registration and the default-program question

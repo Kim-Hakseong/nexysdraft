@@ -65,7 +65,7 @@ public static class DrawingPdf
         var sw = System.Diagnostics.Stopwatch.StartNew();
         fontPath ??= TrueTypeFont.FindSystemFont() ?? throw new FileNotFoundException("no TrueType font (malgun.ttf) found");
         var font = TrueTypeFont.Load(fontPath); var pdf = new PdfWriter(font);
-        var infos = new List<PageInfo>(); var ents = doc.Entities.Where(e => !e.PaperSpace && e is not Unknown && Visible(doc, e)).ToList();
+        var infos = new List<PageInfo>(); var ents = doc.Entities.Where(e => !e.PaperSpace && Drawable(doc, e) && Visible(doc, e)).ToList();
         var pageSheets = PageSheets(doc, ents, out bool detected);
         int texts = 0;
         foreach (var sheet in pageSheets)
@@ -134,7 +134,7 @@ public static class DrawingPdf
         if (sheets)
         {
             // one file per page of the merged PDF: sheets name__001 …, the content outside the sheets name__rest, an undetected drawing name__001
-            var list = res?.Sheets ?? PageSheets(doc, doc.Entities.Where(e => !e.PaperSpace && e is not Unknown && Visible(doc, e)).ToList(), out _);
+            var list = res?.Sheets ?? PageSheets(doc, doc.Entities.Where(e => !e.PaperSpace && Drawable(doc, e) && Visible(doc, e)).ToList(), out _);
             foreach (var s in list) { string label = s.Label is { Length: > 0 } l ? l : "001"; string p = Path.Combine(dir, stem + "__" + label + ".pdf"); ExportSheet(doc, p, s, fontPath, mono); files.Add(new OutFile(p, "sheet", 1, ChoosePaper(doc, s).name)); }
         }
         if (overview)
@@ -148,11 +148,13 @@ public static class DrawingPdf
     static void ExportSheet(Document doc, string path, Sheet sheet, string fontPath, bool mono = false)
     {
         var font = TrueTypeFont.Load(fontPath); var pdf = new PdfWriter(font);
-        var ents = doc.Entities.Where(e => !e.PaperSpace && e is not Unknown && Visible(doc, e)).ToList();
+        var ents = doc.Entities.Where(e => !e.PaperSpace && Drawable(doc, e) && Visible(doc, e)).ToList();
         RenderSheet(doc, pdf, sheet, ents, mono);
         File.WriteAllBytes(path, pdf.Build(Path.GetFileNameWithoutExtension(path)));
     }
 
+    /// <summary>Entities kept raw are printed only when NexysDraft can draw them (ACIS edges, leaders, OLE pictures).</summary>
+    static bool Drawable(Document doc, Entity e) => e is not Unknown u || UnknownShapes.Of(u, doc) != null;
     static bool Visible(Document doc, Entity e) { if (e.Invisible) return false; var l = doc.LayerOf(e.Layer); return !(l != null && (l.Off || l.Frozen)); }
 
     /// <summary>ACI → print RGB (white background): 7/0/256 → black; bright colours darkened so they stay readable on paper.</summary>
@@ -245,6 +247,18 @@ public static class DrawingPdf
                                 }
                         }
                         foreach (var a in ins.Attribs) if (!a.Invisible && a.Text.Value != "") { DrawText(a.Text, t, rgb); texts++; }
+                        break;
+                    }
+                case Unknown u:
+                    {
+                        if (UnknownShapes.Of(u, _doc) is not { } shape) break;
+                        foreach (var l in shape.Lines) Poly(l.ToList(), t, false);
+                        if (shape.Fills.Count > 0) { _p.Fill(rgb); _p.FillPolygons(shape.Fills.Select(f => { var o = new double[f.Length]; for (int i = 0; i + 1 < f.Length; i += 2) { var q = P(new V3(f[i], f[i + 1]), t); o[i] = q.x; o[i + 1] = q.y; } return o; })); }
+                        if (shape.Picture is { } pic)
+                        {
+                            var o0 = P(new V3(pic.Ox, pic.Oy), t); var ou = P(new V3(pic.Ox + pic.Ux, pic.Oy + pic.Uy), t); var ov = P(new V3(pic.Ox + pic.Vx, pic.Oy + pic.Vy), t);
+                            _p.Image(pic.Rgb, pic.Width, pic.Height, o0.x, o0.y, ou.x - o0.x, ou.y - o0.y, ov.x - o0.x, ov.y - o0.y, Mono);
+                        }
                         break;
                     }
                 case Dimension d:

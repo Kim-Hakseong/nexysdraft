@@ -87,7 +87,7 @@ export class CanvasView {
     this.glc = document.createElement('canvas'); this.ovc = document.createElement('canvas'); this.ovc.className = 'ov';
     this.coord = h(`<div class="coord">—</div>`); this.hint = h(`<div class="drop-hint"><div><b>NexysDraft</b>${L('Drop a DWG or DXF file here, or OPEN (Ctrl+O)', 'DWG 또는 DXF 파일을 여기에 끌어다 놓거나 열기 (Ctrl+O)')}</div></div>`);
     this.wrap.append(this.glc, this.ovc, this.hint, this.coord); this.el.append(this.wrap);
-    this.rend = new Renderer(this.glc, this.ovc);
+    this.rend = new Renderer(this.glc, this.ovc); this.rend.onImage = () => this.invalidate();
     new ResizeObserver(() => { this.resize(); }).observe(this.wrap);
     this.bind();
     try { const rc = localStorage.getItem('nx.rightclick'); if (rc === 'menu' || rc === 'enter' || rc === 'timed') this.rightClickMode = rc; } catch { }

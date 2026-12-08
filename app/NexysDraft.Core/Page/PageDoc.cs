@@ -81,7 +81,14 @@ public static class PageDoc
             case Solid s: r["t"] = "S"; r["p"] = new[] { s.P0.X, s.P0.Y, s.P1.X, s.P1.Y, s.P2.X, s.P2.Y, s.P3.X, s.P3.Y }; break;
             case Point pt: r["t"] = "PT"; r["p"] = new[] { pt.Pos.X, pt.Pos.Y }; break;
             case Spline sp: { var pts = Tess.Spline(sp); if (pts.Count < 4) return null; r["t"] = "P"; var a = new double[pts.Count / 2 * 3]; for (int i = 0; i < pts.Count / 2; i++) { a[i * 3] = pts[i * 2]; a[i * 3 + 1] = pts[i * 2 + 1]; } r["p"] = a; r["spline"] = 1; if (sp.Closed) r["cl"] = 1; r["ctrl"] = sp.Control.Count > 0 ? sp.Control.SelectMany(c => new[] { c.X, c.Y }).ToArray() : sp.Fit.SelectMany(c => new[] { c.X, c.Y }).ToArray(); break; }
-            case Unknown u: r["t"] = "X"; r["name"] = u.Name; break;
+            case Unknown u:
+                r["t"] = "X"; r["name"] = u.Name;
+                if (UnknownShapes.Of(u, doc) is { } shape)
+                {
+                    if (shape.Lines.Count > 0) r["pl"] = shape.Lines; if (shape.Fills.Count > 0) r["fl"] = shape.Fills;
+                    if (shape.Picture is { } pic) r["img"] = new Dictionary<string, object?> { ["q"] = new[] { pic.Ox, pic.Oy, pic.Ux, pic.Uy, pic.Vx, pic.Vy }, ["png"] = Convert.ToBase64String(pic.Png) };
+                }
+                break;
             default: return null;
         }
         return r;

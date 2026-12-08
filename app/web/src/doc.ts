@@ -6,13 +6,17 @@ export interface Ent {
   at?: number; ls?: number; raw?: string; lines?: Run[][];
   blk?: string; attrs?: Ent[]; grid?: number[]; gridf?: number[];
   solid?: number; pat?: string; loops?: number[][]; hl?: number[]; lts?: number; kind?: number; meas?: number; name?: string;
+  /** entity kept raw by the engine: outlines, filled polygons, picture (lower-left x y, width vector, height vector; PNG base64) */
+  pl?: number[][]; fl?: number[][]; img?: { q: number[]; png: string };
 }
 export interface Layer { name: string; color: number; tc?: number | null; off: boolean; frozen: boolean; locked: boolean; lt: string; lw?: number }
 export interface Block { name: string; bx: number; by: number; ents: Ent[] }
 export interface TextItem { x: number; y: number; h: number; rot: number; text?: string; lines?: Run[][]; font: string; shx: boolean; ha: number; va: number; wf: number; ax: number; ay: number; w: number; at: number; ls: number; col: number; mtext: boolean; ob: number; bw: number; ud: number; h0: string }
 /** segs = the geometry (hit test, snaps, selection highlight); draw = what is painted when the linetype is not continuous (the dashes). */
 export interface Part { col: number; segs: Float32Array; draw?: Float32Array }
-export interface Geom { parts: Part[]; fills: { col: number; poly: Float32Array }[]; texts: TextItem[]; bbox: [number, number, number, number] | null; snaps: number[] /* x,y,kind triples */ }
+/** A picture: PNG data URL and its lower-left, lower-right and upper-left corners (world). */
+export interface GeoImg { src: string; p: number[] }
+export interface Geom { parts: Part[]; fills: { col: number; poly: Float32Array }[]; texts: TextItem[]; bbox: [number, number, number, number] | null; snaps: number[] /* x,y,kind triples */; imgs?: GeoImg[] }
 export const SNAP_END = 1, SNAP_MID = 2, SNAP_CEN = 3, SNAP_INT = 4, SNAP_QUAD = 5, SNAP_INS = 6;
 
 const FONT_FILES: Record<string, string> = { malgun: 'Malgun Gothic', malgunbd: 'Malgun Gothic', gulim: 'Gulim', gulimche: 'GulimChe', batang: 'Batang', batangche: 'BatangChe', dotum: 'Dotum', dotumche: 'DotumChe', gungsuh: 'Gungsuh', arial: 'Arial', arialbd: 'Arial', times: 'Times New Roman', cour: 'Courier New', calibri: 'Calibri', tahoma: 'Tahoma', verdana: 'Verdana', segoeui: 'Segoe UI', consola: 'Consolas', hygothic: 'HY견고딕', hyhwpeq: 'HyhwpEQ' };
@@ -162,6 +166,12 @@ export class Doc {
       }
       case 'S': { seg(p[0], p[1], p[2], p[3]); seg(p[2], p[3], p[6], p[7]); seg(p[6], p[7], p[4], p[5]); seg(p[4], p[5], p[0], p[1]); const q: number[] = []; for (const [x, y] of [[p[0], p[1]], [p[2], p[3]], [p[6], p[7]], [p[4], p[5]]]) { const t = T(x, y); q.push(t[0], t[1]); } g.fills.push({ col, poly: new Float32Array(q) }); for (let i = 0; i < 8; i += 2) snap(p[i], p[i + 1], SNAP_END); break; }
       case 'PT': { seg(p[0] - 1e-9, p[1], p[0] + 1e-9, p[1]); snap(p[0], p[1], SNAP_END); break; }
+      case 'X': {   // REGION / 3DSOLID edges, LEADER, OLE picture: drawn from what the engine could read of the raw entity
+        for (const l of e.pl ?? []) poly(l, false);
+        for (const f of e.fl ?? []) { const q: number[] = []; for (let i = 0; i + 1 < f.length; i += 2) { const t = T(f[i], f[i + 1]); q.push(t[0], t[1]); } g.fills.push({ col, poly: new Float32Array(q) }); }
+        if (e.img && e.img.q.length === 6) { const q = e.img.q; const a = T(q[0], q[1]), b = T(q[0] + q[2], q[1] + q[3]), c = T(q[0] + q[4], q[1] + q[5]); (g.imgs ??= []).push({ src: 'data:image/png;base64,' + e.img.png, p: [a[0], a[1], b[0], b[1], c[0], c[1]] }); }
+        break;
+      }
       case 'H': {
         if (e.hl && e.hl.length >= 4) { for (let i = 0; i + 3 < e.hl.length; i += 4) seg(e.hl[i], e.hl[i + 1], e.hl[i + 2], e.hl[i + 3]); break; }   // pattern lines (computed by the engine); no outline, as in AutoCAD
         for (const loop of e.loops ?? []) { poly(loop, true); if (e.solid) { const q: number[] = []; for (let i = 0; i < loop.length; i += 2) { const t = T(loop[i], loop[i + 1]); q.push(t[0], t[1]); } g.fills.push({ col, poly: new Float32Array(q) }); } }
@@ -196,7 +206,7 @@ export class Doc {
               if (ce.inv) continue; const cl = this.layer(ce.l); if (cl && ce.l !== '0' && (cl.off || cl.frozen)) continue;
               if (ce.t === 'T' && ce.attdef && e.t === 'I') continue;   // ATTDEF inside a block: shown only through the insert's ATTRIB values
               const cg = this.build(ce, ictx, depth + 1);
-              for (const part of cg.parts) g.parts.push(part); for (const f of cg.fills) g.fills.push(f); for (const t of cg.texts) g.texts.push(t);
+              for (const part of cg.parts) g.parts.push(part); for (const f of cg.fills) g.fills.push(f); for (const t of cg.texts) g.texts.push(t); if (cg.imgs) for (const im of cg.imgs) (g.imgs ??= []).push(im);
             }
           }
           if (e.t === 'I') for (const at of e.attrs ?? []) { const ag = this.build(at, { col, layer: e.l, m: M }, depth + 1); for (const t of ag.texts) g.texts.push(t); }
@@ -216,6 +226,7 @@ export class Doc {
     for (const part of g.parts) for (let i = 0; i < part.segs.length; i += 2) add(part.segs[i], part.segs[i + 1]);
     for (const f of g.fills) for (let i = 0; i < f.poly.length; i += 2) add(f.poly[i], f.poly[i + 1]);
     for (const t of g.texts) { const [bx0, by0, bx1, by1] = textBox(t); add(bx0, by0); add(bx1, by1); }
+    for (const im of g.imgs ?? []) { const q = im.p; add(q[0], q[1]); add(q[2], q[3]); add(q[4], q[5]); add(q[2] + q[4] - q[0], q[3] + q[5] - q[1]); }
     g.bbox = x0 <= x1 ? [x0, y0, x1, y1] : null;
     return g;
   }

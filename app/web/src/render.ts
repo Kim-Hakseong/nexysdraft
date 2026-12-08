@@ -1,5 +1,5 @@
 // Renderer: WebGL line pass (all visible entity geometry in one buffer) + Canvas2D overlay (text, solid fills, selection, snaps, previews).
-import { Doc, Geom, TextItem, Run } from './doc';
+import { Doc, Geom, GeoImg, TextItem, Run } from './doc';
 import { aciRgb, rgbCss } from './util';
 
 export interface View { cx: number; cy: number; scale: number; w: number; h: number; dpr: number }
@@ -15,7 +15,9 @@ export class Renderer {
   uCenter: WebGLUniformLocation | null = null; uScale: WebGLUniformLocation | null = null; aPos = 0; aCol = 0;
   origin: [number, number] = [0, 0];
   dark = false; doc: Doc | null = null; builtVer = -1; builtDark = false;
-  texts: TextItem[] = []; fills: { col: number; poly: Float32Array; bbox: number[] }[] = [];
+  texts: TextItem[] = []; fills: { col: number; poly: Float32Array; bbox: number[] }[] = []; imgs: GeoImg[] = [];
+  /** Decoded pictures by data URL; onImage is called when one finishes decoding (the view redraws). */
+  private imgCache = new Map<string, HTMLImageElement>(); private imgPending = new Set<Promise<void>>(); onImage: (() => void) | null = null;
   textBoxes: number[][] = [];
   lastDrawMs = 0; drawnTexts = 0; lastVertexCount = 0; buildMs = 0;
   constructor(public glCanvas: HTMLCanvasElement, public ovCanvas: HTMLCanvasElement) {
@@ -33,7 +35,7 @@ export class Renderer {
   /** Rebuild the line buffer (visible entities) and the text/fill lists. */
   rebuild() {
     const t0 = performance.now(); const doc = this.doc; const gl = this.gl;
-    this.texts = []; this.fills = []; this.textBoxes = [];
+    this.texts = []; this.fills = []; this.textBoxes = []; this.imgs = [];
     if (!doc) { this.nVerts = 0; this.builtVer = -1; return; }
     const b = doc.bbox; this.origin = b ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : [0, 0];
     let total = 0; const geoms: Geom[] = [];
@@ -47,6 +49,7 @@ export class Renderer {
         vi += n;
       }
       for (const t of g.texts) this.texts.push(t);
+      if (g.imgs) for (const im of g.imgs) { this.imgs.push(im); this.image(im.src); }
       for (const f of g.fills) { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let i = 0; i < f.poly.length; i += 2) { const x = f.poly[i], y = f.poly[i + 1]; if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; } this.fills.push({ col: f.col, poly: f.poly, bbox: [x0, y0, x1, y1] }); }
     }
     this.nVerts = vi; this.lastVertexCount = vi;
@@ -73,7 +76,7 @@ export class Renderer {
     }
     const ctx = this.ovCanvas.getContext('2d')!; ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0); ctx.clearRect(0, 0, v.w, v.h);
     if (!gl) this.drawLinesCanvas(ctx, v);
-    this.drawFills(ctx, v); this.drawTexts(ctx, v);
+    this.drawImages(ctx, v); this.drawFills(ctx, v); this.drawTexts(ctx, v);
     overlay(ctx);
     this.lastDrawMs = performance.now() - t0;
   }
@@ -81,6 +84,27 @@ export class Renderer {
   private drawLinesCanvas(ctx: CanvasRenderingContext2D, v: View) {
     const doc = this.doc; if (!doc) return;
     for (const h of doc.order) { const e = doc.ents.get(h)!; if (!doc.visible(e)) continue; const g = doc.geomOf(h); if (!g) continue; for (const p of g.parts) { ctx.strokeStyle = rgbCss(aciRgb(p.col, this.dark)); ctx.beginPath(); const sg = p.draw ?? p.segs; for (let i = 0; i + 3 < sg.length; i += 4) { const a = w2s(v, sg[i], sg[i + 1]), b = w2s(v, sg[i + 2], sg[i + 3]); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); } ctx.stroke(); } }
+  }
+  /** The decoded picture for a data URL (starts decoding on first use). */
+  private image(src: string): HTMLImageElement {
+    let im = this.imgCache.get(src); if (im) return im;
+    im = new Image(); const el = im; this.imgCache.set(src, im);
+    const done = new Promise<void>(res => { el.onload = () => res(); el.onerror = () => res(); }).then(() => { this.imgPending.delete(done); this.onImage?.(); });
+    this.imgPending.add(done); im.src = src; return im;
+  }
+  /** Resolves when every picture met so far has decoded (captures wait for it). */
+  async imagesReady() { while (this.imgPending.size) await Promise.all(Array.from(this.imgPending)); }
+  /** OLE pictures: the image's top-left pixel on the upper-left corner, its width along lower-left → lower-right. */
+  private drawImages(ctx: CanvasRenderingContext2D, v: View) {
+    const [wx0, wy0] = s2w(v, 0, v.h), [wx1, wy1] = s2w(v, v.w, 0);
+    for (const im of this.imgs) {
+      const q = im.p; const xs = [q[0], q[2], q[4], q[2] + q[4] - q[0]], ys = [q[1], q[3], q[5], q[3] + q[5] - q[1]];
+      if (Math.max(...xs) < wx0 || Math.min(...xs) > wx1 || Math.max(...ys) < wy0 || Math.min(...ys) > wy1) continue;
+      const el = this.image(im.src); if (!el.complete || !el.naturalWidth) continue;
+      const a = w2s(v, q[0], q[1]), b = w2s(v, q[2], q[3]), c = w2s(v, q[4], q[5]); const W = el.naturalWidth, H = el.naturalHeight;
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1 && Math.hypot(c[0] - a[0], c[1] - a[1]) < 1) continue;
+      ctx.save(); ctx.imageSmoothingEnabled = true; ctx.transform((b[0] - a[0]) / W, (b[1] - a[1]) / W, (a[0] - c[0]) / H, (a[1] - c[1]) / H, c[0], c[1]); ctx.drawImage(el, 0, 0); ctx.restore();
+    }
   }
   private drawFills(ctx: CanvasRenderingContext2D, v: View) {
     const [wx0, wy0] = s2w(v, 0, v.h), [wx1, wy1] = s2w(v, v.w, 0);

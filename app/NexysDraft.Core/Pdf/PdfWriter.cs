@@ -70,6 +70,17 @@ public sealed class PdfWriter
         }
         /// <summary>Advance of a string in text-space units (em = 1) for alignment.</summary>
         public double Measure(string text) { double w = 0; foreach (var rune in text.EnumerateRunes()) { int gid = _w._font.Gid(rune.Value); if (gid == 0 && rune.Value != ' ') gid = _w._font.Gid('?'); w += _w._font.WidthEm(gid); } return w; }
+        /// <summary>Raster picture (RGB, top row first) on the parallelogram lower-left (ox, oy), width vector (ux, uy), height vector (vx, vy) in points; gray = luminance only.</summary>
+        public void Image(byte[] rgb, int width, int height, double ox, double oy, double ux, double uy, double vx, double vy, bool gray = false)
+        {
+            if (width <= 0 || height <= 0 || rgb.Length < width * height * 3) return;
+            int idx = _w._images.FindIndex(i => ReferenceEquals(i.rgb, rgb) && i.gray == gray);
+            if (idx < 0) { _w._images.Add((rgb, width, height, gray)); idx = _w._images.Count - 1; }
+            Images.Add(idx);
+            S.Append("q ").Append(N4(ux)).Append(' ').Append(N4(uy)).Append(' ').Append(N4(vx)).Append(' ').Append(N4(vy)).Append(' ').Append(N(ox)).Append(' ').Append(N(oy)).Append(" cm /Im").Append(idx).Append(" Do Q\n");
+        }
+        static string N4(double v) => double.IsFinite(v) ? v.ToString("0.####", CultureInfo.InvariantCulture) : "0";
+        internal readonly HashSet<int> Images = new();
         public double CapHeightEm => _w._font.CapHeight / (double)_w._font.UnitsPerEm;
         public double AscentEm => _w._font.Ascender / (double)_w._font.UnitsPerEm;
         public double DescentEm => _w._font.Descender / (double)_w._font.UnitsPerEm;
@@ -77,6 +88,7 @@ public sealed class PdfWriter
 
     public Page AddPage(double width, double height) { var p = new Page(this, width, height); _pending.Add(p); return p; }
     readonly List<Page> _pending = new();
+    readonly List<(byte[] rgb, int w, int h, bool gray)> _images = new();
 
     int Add(byte[] obj) { _objects.Add(obj); return _objects.Count; }
     int Add(string obj) => Add(Encoding.Latin1.GetBytes(obj));
@@ -89,10 +101,19 @@ public sealed class PdfWriter
         // reserve: 1 catalog, 2 pages, 3 font (Type0), 4 CIDFont, 5 descriptor, 6 fontfile, 7 tounicode
         for (int i = 0; i < 7; i++) _objects.Add(Array.Empty<byte>());
         var pageObjs = new List<int>();
+        var imageObjs = new int[_images.Count];
+        for (int i = 0; i < _images.Count; i++)
+        {
+            var (rgb, iw, ih, gray) = _images[i]; byte[] px = rgb;
+            if (gray) { px = new byte[iw * ih]; for (int j = 0; j < px.Length; j++) px[j] = (byte)Math.Round(0.299 * rgb[j * 3] + 0.587 * rgb[j * 3 + 1] + 0.114 * rgb[j * 3 + 2]); }
+            else if (px.Length != iw * ih * 3) px = px.AsSpan(0, iw * ih * 3).ToArray();
+            imageObjs[i] = Add(Stream($"/Type /XObject /Subtype /Image /Width {iw} /Height {ih} /ColorSpace /{(gray ? "DeviceGray" : "DeviceRGB")} /BitsPerComponent 8", px));
+        }
         foreach (var p in _pending)
         {
             int content = Add(Stream("", Encoding.Latin1.GetBytes(p.S.ToString())));
-            pageObjs.Add(Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {N(p.Width)} {N(p.Height)}] /Resources << /Font << /F1 3 0 R >> >> /Contents {content} 0 R >>"));
+            string xo = p.Images.Count == 0 ? "" : " /XObject << " + string.Join(" ", p.Images.OrderBy(i => i).Select(i => $"/Im{i} {imageObjs[i]} 0 R")) + " >>";
+            pageObjs.Add(Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {N(p.Width)} {N(p.Height)}] /Resources << /Font << /F1 3 0 R >>{xo} >> /Contents {content} 0 R >>"));
         }
         _objects[0] = Encoding.Latin1.GetBytes("<< /Type /Catalog /Pages 2 0 R >>");
         _objects[1] = Encoding.Latin1.GetBytes($"<< /Type /Pages /Count {pageObjs.Count} /Kids [{string.Join(" ", pageObjs.Select(o => o + " 0 R"))}] >>");

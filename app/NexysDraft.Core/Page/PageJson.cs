@@ -120,8 +120,15 @@ public static class PageJson
                     w.WritePropertyName("ctrl"); w.WriteStartArray(); foreach (var c in sp.Control.Count > 0 ? sp.Control : sp.Fit) { Num(w, c.X); Num(w, c.Y); } w.WriteEndArray();
                     break;
                 }
-            case Unknown u: w.WriteString("t", "X"); w.WriteString("name", u.Name); break;
+            case Unknown u: w.WriteString("t", "X"); w.WriteString("name", u.Name); if (UnknownShapes.Of(u, doc) is { } shape) WriteShape(w, shape); break;
         }
         w.WriteEndObject();
+    }
+    /// <summary>"pl" outlines, "fl" filled polygons, "img" { q: lower-left x y, width vector, height vector; png: base64 } of an entity kept raw.</summary>
+    static void WriteShape(Utf8JsonWriter w, UnknownShape s)
+    {
+        if (s.Lines.Count > 0) { w.WritePropertyName("pl"); w.WriteStartArray(); foreach (var l in s.Lines) { w.WriteStartArray(); foreach (var v in l) Num(w, v); w.WriteEndArray(); } w.WriteEndArray(); }
+        if (s.Fills.Count > 0) { w.WritePropertyName("fl"); w.WriteStartArray(); foreach (var l in s.Fills) { w.WriteStartArray(); foreach (var v in l) Num(w, v); w.WriteEndArray(); } w.WriteEndArray(); }
+        if (s.Picture is { } p) { w.WritePropertyName("img"); w.WriteStartObject(); Arr(w, "q", p.Ox, p.Oy, p.Ux, p.Uy, p.Vx, p.Vy); w.WriteString("png", Convert.ToBase64String(p.Png)); w.WriteEndObject(); }
     }
 }

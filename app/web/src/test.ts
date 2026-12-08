@@ -8,7 +8,7 @@ import { lang } from './i18n';
 export function installTests(ctx: { view: CanvasView; cmd: any; getDoc: () => Doc | null; getState: () => any; layers: any; props: any }) {
   const v = ctx.view;
   const nextFrame = () => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r())));
-  const settle = async (ms = 60) => { await nextFrame(); await new Promise(r => setTimeout(r, ms)); await nextFrame(); };
+  const settle = async (ms = 60) => { await nextFrame(); await new Promise(r => setTimeout(r, ms)); await v.rend.imagesReady(); await nextFrame(); };
   const rect = () => v.wrap.getBoundingClientRect();
   const ptr = (type: string, sx: number, sy: number, opts: any = {}) => { const r = rect(); v.wrap.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: r.left + sx, clientY: r.top + sy, button: opts.button ?? 0, buttons: opts.buttons ?? (type === 'pointerup' ? 0 : 1), shiftKey: !!opts.shift, altKey: !!opts.alt, pointerId: 1, pointerType: 'mouse' })); };
   const clickWorld = async (x: number, y: number, opts: any = {}) => { const [sx, sy] = w2s(v.view, x, y); ptr('pointermove', sx, sy, { buttons: 0 }); await nextFrame(); ptr('pointerdown', sx, sy, opts); ptr('pointerup', sx, sy, opts); await settle(20); };

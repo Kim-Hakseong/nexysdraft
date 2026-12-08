@@ -169,6 +169,7 @@ public static class Bounds
             case Solid s: Add(s.P0.X, s.P0.Y); Add(s.P1.X, s.P1.Y); Add(s.P2.X, s.P2.Y); Add(s.P3.X, s.P3.Y); break;
             case Point pt: Add(pt.Pos.X, pt.Pos.Y); break;
             case Spline sp: foreach (var c in sp.Control) Add(c.X, c.Y); foreach (var f in sp.Fit) Add(f.X, f.Y); break;
+            case Unknown u: if (UnknownShapes.Of(u, doc) is { } shape) foreach (var (px, py) in shape.Points()) Add(px, py); break;
         }
         return any ? (x0, y0, x1, y1) : null;
     }
