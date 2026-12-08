@@ -108,6 +108,23 @@ public sealed class DxfReader
         foreach (var b in _doc.Blocks.Values) { max = Math.Max(max, DxfCodec.ParseHandle(b.Handle)); max = Math.Max(max, DxfCodec.ParseHandle(b.EndHandle)); max = Math.Max(max, DxfCodec.ParseHandle(b.RecordHandle)); }
         foreach (var g in _g) if (g.Code == 5 || g.Code == 105) max = Math.Max(max, DxfCodec.ParseHandle(g.Value));   // every handle in the file (tables, vertices, attribs, objects)
         _doc.HandSeed = Math.Max(seed, max + 1);
+        _doc.HandlesAssigned = AssignMissingHandles();
+    }
+    /// <summary>R12 DXF may leave out handles ($HANDLING 0 / no group 5 — FreeCAD's 2D export writes none). The view keys every entity by its
+    /// handle, so 1 003 entities with handle "" collapsed into one and only the last TEXT was drawn (draft5s). Entities without a handle, or with
+    /// one an earlier entity already holds, get a fresh one from the seed. The raw record is left as read, so an untouched save stays byte-equal.</summary>
+    int AssignMissingHandles()
+    {
+        int n = 0; var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // a file with no handles at all has seed 1: fresh handles would take 12 (ACAD xdata) and 1F (*Model_Space), which the R2000 writer
+        // reserves ("handle 12 is taken" on DWG save) — start where a new drawing starts
+        if (AllEntities().Any(e => e.Handle.Trim().Length == 0)) _doc.HandSeed = Math.Max(_doc.HandSeed, 0x100);
+        foreach (var e in AllEntities())
+        {
+            if (e.Handle.Trim().Length == 0 || !seen.Add(e.Handle.Trim())) { e.Handle = _doc.NewHandle(); seen.Add(e.Handle); n++; }
+            if (e is Insert ins) foreach (var a in ins.Attribs) if (a.Handle.Trim().Length == 0) { a.Handle = a.Text.Handle = _doc.NewHandle(); n++; }
+        }
+        return n;
     }
     /// <summary>Puts back the DIMENSION block shift (group 12) that dwg2dxf drops. LibreDWG 0.14.8679 writes 12 only when x ≠ 0 <b>and</b> y ≠ 0
     /// (out_dxf.c FIELD_2RD0 uses &amp;&amp;), so a shift straight up / down or sideways — (0, −1445.77) in draft5q's drawing, the DWG holds it as

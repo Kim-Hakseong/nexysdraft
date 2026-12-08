@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
@@ -595,6 +596,16 @@ public static class SelfTest
         var db4 = Arr(r4.GetProperty("dim")); var ab4 = Arr(r4.GetProperty("all"));
         bool zOk = db4.Length == 4 && db4[1] > -10 && db4[3] < 40 && ab4.Length == 4 && ab4[3] - ab4[1] < 200;
         GB("dim_shift_dropped_by_dwg2dxf_restored", zOk, $"dimension 0…100 with its block 1445.77 higher and no group 12: drawn at y [{(db4.Length == 4 ? db4[1].ToString("0.#") + " … " + db4[3].ToString("0.#") : "?")}] (want 0…25, not 1446 above), extents height {(ab4.Length == 4 ? (ab4[3] - ab4[1]).ToString("0.#") : "?")}; restored on read: {w.Engine.Doc?.RestoredDimShifts}");
+        // draft5s: R12 DXF without any handle (FreeCAD's 2D export) — every entity had handle "", the view kept only the last one (a TEXT)
+        var r12 = new StringBuilder(); void G(int c, string v) => r12.Append(c).Append("\r\n").Append(v).Append("\r\n");
+        G(0, "SECTION"); G(2, "HEADER"); G(9, "$ACADVER"); G(1, "AC1009"); G(0, "ENDSEC"); G(0, "SECTION"); G(2, "ENTITIES");
+        foreach (var (x0, y0, x1, y1) in new[] { (0, 0, 100, 0), (100, 0, 100, 50), (100, 50, 0, 50), (0, 50, 0, 0) }) { G(0, "LINE"); G(8, "OUTLINE"); G(10, x0 + ".0"); G(20, y0 + ".0"); G(11, x1 + ".0"); G(21, y1 + ".0"); }
+        G(0, "TEXT"); G(8, "TEXT"); G(10, "0.0"); G(20, "-20.0"); G(40, "5.0"); G(1, "DATE: 2026-12-08"); G(0, "ENDSEC"); G(0, "EOF");
+        string pr = Path.Combine(dir, "r12_no_handles.dxf"); File.WriteAllText(pr, r12.ToString(), Encoding.ASCII);
+        await Open(w, pr);
+        var r5 = await JS(w, "await nx.test.settle(200); const d = nx.test.doc(); return { n: d.ents.size, all: d.bbox };");
+        int n5 = r5.GetProperty("n").GetInt32(); var ab5 = Arr(r5.GetProperty("all"));
+        GB("r12_without_handles_all_drawn", n5 == 5 && ab5.Length == 4 && ab5[2] - ab5[0] >= 99 && ab5[3] - ab5[1] >= 50, $"R12 DXF with no group 5 (4 lines + 1 text): {n5} entities in the view (want 5, was 1 — the last TEXT), extents [{string.Join(", ", ab5.Select(x => x.ToString("0.#")))}]; handles assigned on read: {w.Engine.Doc?.HandlesAssigned}");
     }
 
     // ================================================================== draft5q: OLE2FRAME picture (title block logo), REGION edges (ACIS), LEADER arrow
