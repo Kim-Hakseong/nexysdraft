@@ -212,4 +212,55 @@ public class D5qTests
         Assert.Contains("/Subtype /Image /Width 40 /Height 40 /ColorSpace /DeviceGray", sm);
         var content = G3Tests.Content(a); Assert.Contains(" cm /Im0 Do Q", content);
     }
+
+    // ------------------------------------------------------------------ DIMENSION block shift that dwg2dxf drops
+    /// <summary>A linear dimension 0…100 whose block (with AutoCAD's Defpoints POINTs on 10 / 13 / 14) is stored moved by −shift and whose
+    /// group 12 is <paramref name="written"/> or missing — as LibreDWG writes it when one component of the shift is exactly 0.</summary>
+    static (Document d, Dimension dim) ShiftedDim(V3 shift, bool written)
+    {
+        var d = Document.CreateNew(); var ed = new Core.Edit.Editor(d);
+        ed.AddLinearDimension(new V3(0, 0), new V3(100, 0), new V3(50, 20), 0, "0");
+        var dim = d.Entities.OfType<Dimension>().Last(); var blk = d.Blocks[dim.Block];
+        foreach (var p in new[] { dim.DefPoint, dim.P13, dim.P14 }) blk.Entities.Add(new Point { Pos = p, Layer = "Defpoints", Handle = d.NewHandle() });
+        foreach (var e in blk.Entities) e.Transform(Xform.Translate(-shift.X, -shift.Y));
+        dim.Insert = written ? shift : new V3(0, 0);
+        return (d, dim);
+    }
+    static Document ThroughDxf(Document d)
+    {
+        string p = Path.Combine(Path.GetTempPath(), "nx_d5q_" + Guid.NewGuid().ToString("N") + ".dxf");
+        try { DxfWriter.Write(d, p, DxfWriter.Mode.R2000, FontCompat.Plan(d), false, true); return DxfReader.Read(p); } finally { File.Delete(p); }
+    }
+
+    [Fact]
+    public void Dimension_Shift_Dropped_By_Dwg2dxf_Is_Read_Back_From_The_Block()
+    {
+        var shift = new V3(0, -1445.7702584049784);   // the report drawing's clone_ins_pt: x exactly 0, so dwg2dxf wrote no group 12
+        var (good, _) = ShiftedDim(shift, true); var (lost, ld) = ShiftedDim(shift, false);
+        Assert.False(ld.HasBlockOffset);
+        var r = ThroughDxf(lost); var rd = r.Entities.OfType<Dimension>().Single(x => x.Handle == ld.Handle);
+        Assert.Equal(1, r.RestoredDimShifts);
+        Assert.Equal(0, rd.Insert.X); Assert.Equal(shift.Y, rd.Insert.Y, 6);
+        var a = Bounds.Of(ThroughDxf(good))!.Value; var b = Bounds.Of(r)!.Value;
+        Assert.Equal(a.x0, b.x0, 6); Assert.Equal(a.y0, b.y0, 6); Assert.Equal(a.x1, b.x1, 6); Assert.Equal(a.y1, b.y1, 6);
+        Assert.True(b.y1 < 40, $"{b}");                                            // drawn on its object, not 1446 above it
+        var again = ThroughDxf(r); Assert.Equal(0, again.RestoredDimShifts);        // saved with group 12 from then on
+        Assert.Equal(shift.Y, again.Entities.OfType<Dimension>().Single(x => x.Handle == ld.Handle).Insert.Y, 6);
+        // sideways: y exactly 0
+        var (side, sd) = ShiftedDim(new V3(2500, 0), false); var rs = ThroughDxf(side);
+        Assert.Equal(1, rs.RestoredDimShifts); Assert.Equal(2500, rs.Entities.OfType<Dimension>().Single(x => x.Handle == sd.Handle).Insert.X, 6);
+    }
+
+    [Fact]
+    public void Dimension_Shift_Is_Not_Invented()
+    {
+        // a block already on its points, a block without POINTs, and a stale block off by a shift LibreDWG would have written (both ≠ 0)
+        var (inPlace, _) = ShiftedDim(new V3(0, 0), false);
+        Assert.Equal(0, ThroughDxf(inPlace).RestoredDimShifts);
+        var d = Document.CreateNew(); new Core.Edit.Editor(d).AddLinearDimension(new V3(0, 0), new V3(100, 0), new V3(50, 20), 0, "0");
+        var dim = d.Entities.OfType<Dimension>().Last(); foreach (var e in d.Blocks[dim.Block].Entities) e.Transform(Xform.Translate(0, 500));
+        Assert.Equal(0, ThroughDxf(d).RestoredDimShifts);
+        var (both, bd) = ShiftedDim(new V3(300, -400), false); var rb = ThroughDxf(both);
+        Assert.Equal(0, rb.RestoredDimShifts); Assert.False(rb.Entities.OfType<Dimension>().Single(x => x.Handle == bd.Handle).HasBlockOffset);
+    }
 }

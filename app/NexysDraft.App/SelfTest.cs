@@ -582,6 +582,19 @@ public static class SelfTest
         bool dimOk = db3.Length == 4 && db3[0] > -10 && db3[2] < 110 && db3[1] > -10 && db3[3] < 40 && db3[2] - db3[0] > 90;
         bool allOk = ab3.Length == 4 && ab3[2] - ab3[0] < 200 && ab3[3] - ab3[1] < 200;
         GB("dim_block_offset_drawn_in_place", dimOk && allOk, $"dimension 0…100 with its block stored 23927 / −12195 away and group 12 = the shift: drawn at [{string.Join(", ", db3.Select(x => x.ToString("0.#")))}], drawing extents [{string.Join(", ", ab3.Select(x => x.ToString("0.#")))}] (want both around 0…100, 0…25)");
+        // draft5q: the same with a shift straight down (0, −1445.77) — dwg2dxf writes no group 12 then (LibreDWG FIELD_2RD0 needs x ≠ 0 and y ≠ 0);
+        // the reader takes it back from the block's Defpoints POINTs
+        var dz = Core.Model.Document.CreateNew(); var edz = new Core.Edit.Editor(dz);
+        edz.AddLine(0, 0, 100, 0, "0"); edz.AddLinearDimension(new Core.Model.V3(0, 0), new Core.Model.V3(100, 0), new Core.Model.V3(50, 20), 0, "0");
+        var dimz = dz.Entities.OfType<Core.Model.Dimension>().Last(); var blkz = dz.Blocks[dimz.Block];
+        foreach (var q in new[] { dimz.DefPoint, dimz.P13, dimz.P14 }) blkz.Entities.Add(new Core.Model.Point { Pos = q, Layer = "Defpoints", Handle = dz.NewHandle() });
+        foreach (var be in blkz.Entities) be.Transform(Core.Model.Xform.Translate(0, 1445.7702584049784));   // group 12 left at 0, as dwg2dxf writes it
+        string pz = Path.Combine(dir, "dim_shift_dropped.dxf"); Core.Dxf.DxfWriter.Write(dz, pz, Core.Dxf.DxfWriter.Mode.R2000, Core.Dxf.FontCompat.Plan(dz), false, true);
+        await Open(w, pz);
+        var r4 = await JS(w, $"await nx.test.settle(200); const g = nx.test.doc().geomOf('{dimz.Handle}'); return {{ dim: g.bbox, all: nx.test.doc().bbox }};");
+        var db4 = Arr(r4.GetProperty("dim")); var ab4 = Arr(r4.GetProperty("all"));
+        bool zOk = db4.Length == 4 && db4[1] > -10 && db4[3] < 40 && ab4.Length == 4 && ab4[3] - ab4[1] < 200;
+        GB("dim_shift_dropped_by_dwg2dxf_restored", zOk, $"dimension 0…100 with its block 1445.77 higher and no group 12: drawn at y [{(db4.Length == 4 ? db4[1].ToString("0.#") + " … " + db4[3].ToString("0.#") : "?")}] (want 0…25, not 1446 above), extents height {(ab4.Length == 4 ? (ab4[3] - ab4[1]).ToString("0.#") : "?")}; restored on read: {w.Engine.Doc?.RestoredDimShifts}");
     }
 
     // ================================================================== draft5q: OLE2FRAME picture (title block logo), REGION edges (ACIS), LEADER arrow

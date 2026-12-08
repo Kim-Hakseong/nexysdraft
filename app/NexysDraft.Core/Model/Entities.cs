@@ -393,6 +393,8 @@ public sealed class Document
     /// <summary>Entity type histogram of the last read (ENTITIES section, model + paper space).</summary>
     public Dictionary<string, int> TypeCounts = new();
     public int UnknownCount => Entities.Count(e => e is Unknown);
+    /// <summary>DIMENSION block shifts (group 12) the reader put back because dwg2dxf dropped them (DxfReader.RestoreDimensionShifts).</summary>
+    public int RestoredDimShifts;
     public bool Dirty;
     public double TokenizeMs, ParseMs;
     /// <summary>Drawing created by NexysDraft (new / CLI new): text and dimension sizes follow the extents so they print at 2.5 mm.</summary>

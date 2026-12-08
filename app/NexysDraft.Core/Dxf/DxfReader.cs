@@ -98,6 +98,7 @@ public sealed class DxfReader
             }
             _i++;
         }
+        _doc.RestoredDimShifts = RestoreDimensionShifts(_doc);
         foreach (var e in _doc.Entities) Count(e);
         // handseed from header, else max handle + 1
         long seed = DxfCodec.ParseHandle(_doc.HeaderString("$HANDSEED", "0"));
@@ -107,6 +108,34 @@ public sealed class DxfReader
         foreach (var b in _doc.Blocks.Values) { max = Math.Max(max, DxfCodec.ParseHandle(b.Handle)); max = Math.Max(max, DxfCodec.ParseHandle(b.EndHandle)); max = Math.Max(max, DxfCodec.ParseHandle(b.RecordHandle)); }
         foreach (var g in _g) if (g.Code == 5 || g.Code == 105) max = Math.Max(max, DxfCodec.ParseHandle(g.Value));   // every handle in the file (tables, vertices, attribs, objects)
         _doc.HandSeed = Math.Max(seed, max + 1);
+    }
+    /// <summary>Puts back the DIMENSION block shift (group 12) that dwg2dxf drops. LibreDWG 0.14.8679 writes 12 only when x ≠ 0 <b>and</b> y ≠ 0
+    /// (out_dxf.c FIELD_2RD0 uses &amp;&amp;), so a shift straight up / down or sideways — (0, −1445.77) in draft5q's drawing, the DWG holds it as
+    /// clone_ins_pt — is lost and the dimension is drawn that far from its object. The shift is read back from the block itself: its Defpoints
+    /// POINTs must land on the definition points 10 / 13 / 14 after one common translation with exactly one zero component (the only kind the
+    /// bug drops). A block that already sits on its points, or fits no such translation, is left alone. Returns how many were restored.</summary>
+    public static int RestoreDimensionShifts(Document doc)
+    {
+        int n = 0;
+        foreach (var d in doc.Entities.Concat(doc.Blocks.Values.SelectMany(b => b.Entities)).OfType<Dimension>())
+        {
+            if (d.HasBlockOffset || string.IsNullOrEmpty(d.Block) || !doc.Blocks.TryGetValue(d.Block, out var blk)) continue;
+            var pts = blk.Entities.OfType<Point>().Select(p => p.Pos).ToList(); if (pts.Count == 0) continue;
+            var defs = new List<V3> { d.DefPoint, d.P13, d.P14 }.Where(p => Math.Abs(p.X) + Math.Abs(p.Y) > 0).ToList(); if (defs.Count < 2) continue;
+            double scale = Math.Max(1, defs.Max(p => Math.Max(Math.Abs(p.X), Math.Abs(p.Y)))), tol = scale * 1e-9 + 1e-6;
+            bool Fits(double tx, double ty) => defs.All(q => pts.Any(p => Math.Abs(p.X + tx - q.X) <= tol && Math.Abs(p.Y + ty - q.Y) <= tol));
+            if (Fits(0, 0)) continue;
+            foreach (var p in pts)
+            {
+                double tx = defs[0].X - p.X, ty = defs[0].Y - p.Y;
+                bool xZero = Math.Abs(tx) <= tol, yZero = Math.Abs(ty) <= tol;
+                if (xZero == yZero) continue;                      // both zero = in place; neither = a shift LibreDWG would have written
+                if (xZero) tx = 0; else ty = 0;
+                if (!Fits(tx, ty)) continue;
+                d.Insert = new V3(tx, ty); n++; break;
+            }
+        }
+        return n;
     }
     IEnumerable<Entity> AllEntities() { foreach (var e in _doc.Entities) yield return e; foreach (var b in _doc.Blocks.Values) foreach (var e in b.Entities) yield return e; }
     void Count(Entity e) { string n = e.DxfName; _doc.TypeCounts[n] = _doc.TypeCounts.GetValueOrDefault(n) + 1; }
