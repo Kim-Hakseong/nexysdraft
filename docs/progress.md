@@ -8,6 +8,7 @@
 | 수정: 그룹 12가 없고 블록의 Defpoints POINT가 한 성분이 0인 평행 이동으로만 정의점에 맞으면 그 이동을 되돌림 | 수정: 두 치수가 왼쪽 캐비닛 안으로(TrueView와 같음) | dim_shift_dropped_by_dwg2dxf_restored, D5qTests 2개 |
 | 잘못 복원 없음: DXF 856개 중 치수 있는 163개, 복원은 보고 도면(과 복사본)뿐 | 확인 | scratch olechk |
 | 셀프테스트 / dotnet test | PASS 95 · FAIL 0 / 79 통과 | work/gates/d5r_selftest.txt |
+| v0.4.18 배포, 이 PC: Downloads\NexysDraft-v0.4.18-win64에 풀고 --register (.dwg → v0.4.18) | 완료 | zip SHA256 CF215287… |
 
 ## 2026-12-08 draft5q (전기도면: RITTAL 로고 OLE 그리기, 아직 미흡한 부분)
 | 항목 | 판정 | 근거 |
