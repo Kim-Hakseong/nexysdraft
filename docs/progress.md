@@ -7,7 +7,8 @@
 | 원인: DIMENSION의 그룹 12(치수 블록 삽입점)를 무시. 이 도면의 치수 143개 중 131개는 블록 내용이 옛 위치(예: 24,000, −12,000)에 있고 이동량을 12에 들고 있다 → 노란 ㄱ자·빨간 괄호(모형 공간 치수, 12 = 17,286, −538)와 오른쪽 흰 기호(블록 A$C8e04f005 안 치수, 12 = −23,927, 12,195)가 그 거리만큼 밀려 그려짐 | 수정: 화면·PDF·범위 계산이 치수 블록을 12만큼 옮겨 그린다. 이동·회전·복사는 12를 벡터로 변환하고, 치수를 다시 만들면 12를 0으로 | dim_block_offset_drawn_in_place, D5pTests 5개 |
 | 통계: 샘플 484개 DXF 중 12가 0이 아닌 치수는 이 도면뿐이고 131개 모두 "12만큼 옮겨야" 정의점에 맞음(그대로가 맞는 경우 0) | 확인 | scratch dimchk.py 결과 |
 | 남은 차이: 표제란 RITTAL 로고는 OLE2FRAME(내장 OLE 개체)이라 그리지 않음 | 이번 범위 밖 | findings draft5p |
-| 셀프테스트 | PASS 92 · FAIL 0 | work/gates/d5p_selftest.txt |
+| 셀프테스트 / dotnet test | PASS 92 · FAIL 0 / 70 | work/gates/d5p_selftest.txt |
+| v0.4.16 배포, 이 PC: Downloads\NexysDraft-v0.4.16-win64에 풀고 --register (.dwg/.dxf → v0.4.16) | 완료 | zip SHA256 6BFC98A9… |
 
 ## 2026-12-07 draft5o (더블클릭하면 0.4.13이 열린다)
 | 항목 | 판정 | 근거 |
