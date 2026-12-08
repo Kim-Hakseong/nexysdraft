@@ -9,6 +9,7 @@
 | 다른 도면 영향: DXF 867개 중 새 핸들이 붙은 것은 핸들 없는 옛 형식 12개뿐(LibreDWG 테스트 데이터 R2.x~R12 9개 + 이 도면 3개) | 확인 | scratch hscan |
 | 편집 후 저장: 선 22개 옮겨 DXF·DWG로 저장 → 다시 열어 1,003개 | 확인 | CLI job2 |
 | 셀프테스트 / dotnet test | PASS 96 · FAIL 0 / 83 통과 | |
+| v0.4.19 배포, 이 PC: Downloads\NexysDraft-v0.4.19-win64에 풀고 --register (.dwg·.dxf → v0.4.19), 설치본으로 다른 rittal DXF도 전체 표시 | 완료 | zip SHA256 536EE03A… |
 
 ## 2026-12-08 draft5r (0.4.17에서도 시트 위에 떠 있는 치수 1099·1006)
 | 항목 | 판정 | 근거 |
