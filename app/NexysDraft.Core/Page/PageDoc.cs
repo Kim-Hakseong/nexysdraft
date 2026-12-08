@@ -75,6 +75,7 @@ public static class PageDoc
                 {
                     r["t"] = "D"; r["blk"] = d.Block; r["p"] = new[] { d.DefPoint.X, d.DefPoint.Y, d.TextMid.X, d.TextMid.Y, d.P13.X, d.P13.Y, d.P14.X, d.P14.Y }; r["kind"] = d.Kind; r["rot"] = d.Rotation; r["s"] = d.Text;
                     if (d.HasMeasurement) r["meas"] = d.Measurement;
+                    if (d.HasBlockOffset) { var o = d.BlockOffset; r["ins"] = new[] { o.X, o.Y }; }
                     break;
                 }
             case Solid s: r["t"] = "S"; r["p"] = new[] { s.P0.X, s.P0.Y, s.P1.X, s.P1.Y, s.P2.X, s.P2.Y, s.P3.X, s.P3.Y }; break;

@@ -1,7 +1,7 @@
 // Client-side document: entity records from the engine (PageDoc), tessellated geometry cache, grid index, hit testing and snapping.
 export interface Run { t: string; f?: string | null; b?: number; i?: number; hf?: number; wf?: number; u?: number; c?: number | null; abs?: number }
 export interface Ent {
-  h: string; t: string; l: string; c: number; tc?: number; lt?: string; inv?: number; lw?: number; p?: number[]; cl?: number; w?: number; ws?: number[]; heavy?: number; spline?: number; ctrl?: number[];
+  h: string; t: string; l: string; c: number; tc?: number; lt?: string; inv?: number; lw?: number; p?: number[]; cl?: number; w?: number; ws?: number[]; ins?: number[]; heavy?: number; spline?: number; ctrl?: number[];
   ht?: number; rot?: number; s?: string; ha?: number; va?: number; wf?: number; st?: string; font?: string; shx?: number; attr?: string; attdef?: number; ob?: number; bw?: number; ud?: number;
   at?: number; ls?: number; raw?: string; lines?: Run[][];
   blk?: string; attrs?: Ent[]; grid?: number[]; gridf?: number[];
@@ -182,7 +182,7 @@ export class Doc {
         if (e.t === 'I') snap(p[0], p[1], SNAP_INS);
         if (e.t === 'D') { snap(p[4], p[5], SNAP_END); snap(p[6], p[7], SNAP_END); }
         if (b && depth < 8) {
-          const sx = e.t === 'I' ? p[2] : 1, sy = e.t === 'I' ? p[3] : 1, rot = e.t === 'I' ? (p[4] ?? 0) * Math.PI / 180 : 0, ix = e.t === 'I' ? p[0] : 0, iy = e.t === 'I' ? p[1] : 0;
+          const sx = e.t === 'I' ? p[2] : 1, sy = e.t === 'I' ? p[3] : 1, rot = e.t === 'I' ? (p[4] ?? 0) * Math.PI / 180 : 0, ix = e.t === 'I' ? p[0] : (e.ins?.[0] ?? 0), iy = e.t === 'I' ? p[1] : (e.ins?.[1] ?? 0);   // a DIMENSION's block may be shifted (group 12)
           const cr = Math.cos(rot), sr = Math.sin(rot);
           const cols = e.grid?.[0] ?? 1, rows = e.grid?.[1] ?? 1, cs = e.gridf?.[0] ?? 0, rs = e.gridf?.[1] ?? 0;
           for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {

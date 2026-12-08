@@ -249,7 +249,7 @@ public static class DrawingPdf
                     }
                 case Dimension d:
                     {
-                        if (d.Block != "" && _doc.Blocks.TryGetValue(d.Block, out var blk) && depth < 8) { foreach (var ce in blk.Entities) texts += Draw(ce, (col, e.Layer), t, depth + 1); }
+                        if (d.Block != "" && _doc.Blocks.TryGetValue(d.Block, out var blk) && depth < 8) { var o = d.BlockOffset; var W = d.HasBlockOffset ? Compose(t, new Xform(1, 0, 0, 1, o.X, o.Y)) : t; foreach (var ce in blk.Entities) texts += Draw(ce, (col, e.Layer), W, depth + 1); }
                         else { var a = P(d.P13, t); var b = P(d.DefPoint, t); var c2 = P(d.P14, t); _p.Line(a.x, a.y, b.x, b.y); _p.Line(c2.x, c2.y, b.x, b.y); var tm = P(d.TextMid, t); string s = d.Text is { Length: > 0 } && d.Text != "<>" ? d.Text : d.Measurement.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture); _p.Fill(rgb); _p.Text(s, tm.x - _p.Measure(s) * 2.5 * _k / 2, tm.y, 2.5 * _k / _p.CapHeightEm, d.Rotation); texts++; }
                         break;
                     }

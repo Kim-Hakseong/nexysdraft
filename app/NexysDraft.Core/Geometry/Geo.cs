@@ -165,7 +165,7 @@ public static class Bounds
                     break;
                 }
             case Hatch h: foreach (var l in h.Loops) { var p = Tess.HatchLoop(l); for (int i = 0; i < p.Count; i += 2) Add(p[i], p[i + 1]); } break;
-            case Dimension d: Add(d.DefPoint.X, d.DefPoint.Y); Add(d.P13.X, d.P13.Y); Add(d.P14.X, d.P14.Y); Add(d.TextMid.X, d.TextMid.Y); if (d.Block != "" && depth < 4 && doc.Blocks.TryGetValue(d.Block, out var db)) foreach (var ce in db.Entities) { var cb = Of(ce, doc, depth + 1); if (cb != null) { Add(cb.Value.x0, cb.Value.y0); Add(cb.Value.x1, cb.Value.y1); } } break;
+            case Dimension d: Add(d.DefPoint.X, d.DefPoint.Y); Add(d.P13.X, d.P13.Y); Add(d.P14.X, d.P14.Y); Add(d.TextMid.X, d.TextMid.Y); if (d.Block != "" && depth < 4 && doc.Blocks.TryGetValue(d.Block, out var db)) { var o = d.BlockOffset; foreach (var ce in db.Entities) { var cb = Of(ce, doc, depth + 1); if (cb != null) { Add(cb.Value.x0 + o.X, cb.Value.y0 + o.Y); Add(cb.Value.x1 + o.X, cb.Value.y1 + o.Y); } } } break;
             case Solid s: Add(s.P0.X, s.P0.Y); Add(s.P1.X, s.P1.Y); Add(s.P2.X, s.P2.Y); Add(s.P3.X, s.P3.Y); break;
             case Point pt: Add(pt.Pos.X, pt.Pos.Y); break;
             case Spline sp: foreach (var c in sp.Control) Add(c.X, c.Y); foreach (var f in sp.Fit) Add(f.X, f.Y); break;

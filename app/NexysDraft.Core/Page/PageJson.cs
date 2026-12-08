@@ -110,6 +110,7 @@ public static class PageJson
                 break;
             case Dimension d:
                 w.WriteString("t", "D"); w.WriteString("blk", d.Block); Arr(w, "p", d.DefPoint.X, d.DefPoint.Y, d.TextMid.X, d.TextMid.Y, d.P13.X, d.P13.Y, d.P14.X, d.P14.Y); w.WriteNumber("kind", d.Kind); w.WriteNumber("rot", d.Rotation); w.WriteString("s", d.Text); if (d.HasMeasurement) w.WriteNumber("meas", d.Measurement);
+                if (d.HasBlockOffset) { var o = d.BlockOffset; Arr(w, "ins", o.X, o.Y); }
                 break;
             case Solid s: w.WriteString("t", "S"); Arr(w, "p", s.P0.X, s.P0.Y, s.P1.X, s.P1.Y, s.P2.X, s.P2.Y, s.P3.X, s.P3.Y); break;
             case Point pt: w.WriteString("t", "PT"); Arr(w, "p", pt.Pos.X, pt.Pos.Y); break;

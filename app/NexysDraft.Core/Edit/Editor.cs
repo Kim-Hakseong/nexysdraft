@@ -341,13 +341,13 @@ public sealed partial class Editor
         foreach (var d in Doc.Entities.OfType<Dimension>().Where(x => x.Kind is 3 or 4 && x.Block != "" && Doc.Blocks.ContainsKey(x.Block)).ToList())
         {
             var blk = Doc.Blocks[d.Block]; var nb = new Block { Name = blk.Name, Base = blk.Base, Flags = blk.Flags, Handle = blk.Handle, EndHandle = blk.EndHandle, RecordHandle = blk.RecordHandle, Layer = blk.Layer };
-            BuildRadialDim(d, nb); Doc.Blocks[blk.Name] = nb; d.Dirty = true; d.Raw = null; n++;
+            BuildRadialDim(d, nb); d.Insert = default; Doc.Blocks[blk.Name] = nb; d.Dirty = true; d.Raw = null; n++;
         }
         foreach (var d in Doc.Entities.OfType<Dimension>().Where(x => x.Kind == 0 && x.Block != "" && Doc.Blocks.ContainsKey(x.Block)).ToList())
         {
             var blk = Doc.Blocks[d.Block];
             var nb = new Block { Name = blk.Name, Base = blk.Base, Flags = blk.Flags, Handle = blk.Handle, EndHandle = blk.EndHandle, RecordHandle = blk.RecordHandle, Layer = blk.Layer };
-            BuildLinearDim(d, nb, d.DefPoint); Doc.Blocks[blk.Name] = nb; d.Dirty = true; d.Raw = null; n++;
+            BuildLinearDim(d, nb, d.DefPoint); d.Insert = default; Doc.Blocks[blk.Name] = nb; d.Dirty = true; d.Raw = null; n++;
         }
         if (n > 0) Doc.Dirty = true;
         return n;
@@ -357,6 +357,6 @@ public sealed partial class Editor
     {
         if (d.Kind != 0 || !Doc.Blocks.TryGetValue(d.Block, out var blk)) return;
         var nb = new Block { Name = blk.Name, Base = blk.Base, Flags = blk.Flags, Handle = blk.Handle, EndHandle = blk.EndHandle, RecordHandle = blk.RecordHandle, Layer = blk.Layer };
-        BuildLinearDim(d, nb, d.DefPoint); Doc.Blocks[blk.Name] = nb;
+        BuildLinearDim(d, nb, d.DefPoint); d.Insert = default; Doc.Blocks[blk.Name] = nb;   // rebuilt in world coordinates: no block offset any more
     }
 }

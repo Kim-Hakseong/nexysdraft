@@ -293,10 +293,17 @@ public sealed class Dimension : Entity
     public override string DxfName => "DIMENSION";
     public int Kind => Type & 15;
     public bool UserTextPos => (Type & 128) != 0;
+    /// <summary>Where the dimension's anonymous block is placed (group 12, in OCS → world). Usually 0, but a dimension that was
+    /// copied, moved or made into a block by some CAD programs keeps its block content at the old place and carries the shift
+    /// here; nanoCAD / AutoCAD draw the block translated by it (all 131 such dimensions of 전기도면 land on their definition points only that way).</summary>
+    public V3 BlockOffset => Normal.Z < 0 ? new V3(-Insert.X, Insert.Y, -Insert.Z) : Insert;
+    public bool HasBlockOffset => Math.Abs(Insert.X) > 1e-12 || Math.Abs(Insert.Y) > 1e-12;
     protected override Entity CloneCore() => new Dimension { Block = Block, DefPoint = DefPoint, TextMid = TextMid, P13 = P13, P14 = P14, P15 = P15, P16 = P16, Insert = Insert, Type = Type, Attach = Attach, Text = Text, Style = Style, Rotation = Rotation, HorizDir = HorizDir, Measurement = Measurement, TextRotation = TextRotation, LeaderLen = LeaderLen, ObliqueAngle = ObliqueAngle, LineSpacingStyle = LineSpacingStyle, LineSpacing = LineSpacing, Normal = Normal, HasMeasurement = HasMeasurement };
     protected override void TransformCore(Xform t)
     {
-        DefPoint = t.Apply(DefPoint); TextMid = t.Apply(TextMid); P13 = t.Apply(P13); P14 = t.Apply(P14); P15 = t.Apply(P15); P16 = t.Apply(P16); Insert = t.Apply(Insert);
+        DefPoint = t.Apply(DefPoint); TextMid = t.Apply(TextMid); P13 = t.Apply(P13); P14 = t.Apply(P14); P15 = t.Apply(P15); P16 = t.Apply(P16);
+        // the block offset is a shift, not a place: the block entities take the full transform, the shift only its linear part
+        if (HasBlockOffset) Insert = t.ApplyVector(Insert);
         Rotation = Arc.Norm(t.ApplyAngleDeg(Rotation)); HorizDir = Arc.Norm(t.ApplyAngleDeg(HorizDir)); Measurement *= t.ScaleFactor;
     }
     public override IReadOnlyList<V3> Grips => new[] { P13, P14, DefPoint, TextMid };

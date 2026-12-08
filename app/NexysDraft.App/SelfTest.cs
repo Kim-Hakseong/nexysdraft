@@ -569,6 +569,18 @@ public static class SelfTest
         var r2 = await JS(w, "await nx.test.settle(200); const v = nx.test.view; const on = v.openedOn, cx = v.view.cx; const sv = nx.test.doc().savedView; return { on, cx, sv: !!sv };");
         // the writer gives a file without a view a view around the extents; a saved view that holds the whole drawing opens on the extents (fills the screen)
         GB("open_without_view_frames_extents", r2.GetProperty("on").GetString() == "extents" && Math.Abs(r2.GetProperty("cx").GetDouble() - 2550) < 60, r2.GetRawText() + " (want centre x ≈ 2550: the sheet 0…100 and the leftover at 5000…5100)");
+        // draft5p: a DIMENSION whose block content sits at an old place and carries the shift in group 12 (전기도면: 131 of 143 dimensions)
+        var dd = Core.Model.Document.CreateNew(); var edd = new Core.Edit.Editor(dd);
+        edd.AddLine(0, 0, 100, 0, "0"); edd.AddLinearDimension(new Core.Model.V3(0, 0), new Core.Model.V3(100, 0), new Core.Model.V3(50, 20), 0, "0");
+        var dim = dd.Entities.OfType<Core.Model.Dimension>().Last(); var shift = new Core.Model.V3(-23927.02777390027, 12194.55129263472);
+        foreach (var be in dd.Blocks[dim.Block].Entities) be.Transform(Core.Model.Xform.Translate(-shift.X, -shift.Y)); dim.Insert = shift;
+        string pd = Path.Combine(dir, "dim_block_offset.dxf"); Core.Dxf.DxfWriter.Write(dd, pd, Core.Dxf.DxfWriter.Mode.R2000, Core.Dxf.FontCompat.Plan(dd), false, true);
+        await Open(w, pd);
+        var r3 = await JS(w, $"await nx.test.settle(200); const g = nx.test.doc().geomOf('{dim.Handle}'); return {{ dim: g.bbox, all: nx.test.doc().bbox }};");
+        var db3 = Arr(r3.GetProperty("dim")); var ab3 = Arr(r3.GetProperty("all"));
+        bool dimOk = db3.Length == 4 && db3[0] > -10 && db3[2] < 110 && db3[1] > -10 && db3[3] < 40 && db3[2] - db3[0] > 90;
+        bool allOk = ab3.Length == 4 && ab3[2] - ab3[0] < 200 && ab3[3] - ab3[1] < 200;
+        GB("dim_block_offset_drawn_in_place", dimOk && allOk, $"dimension 0…100 with its block stored 23927 / −12195 away and group 12 = the shift: drawn at [{string.Join(", ", db3.Select(x => x.ToString("0.#")))}], drawing extents [{string.Join(", ", ab3.Select(x => x.ToString("0.#")))}] (want both around 0…100, 0…25)");
     }
 
     // ================================================================== draft5m: polylines with width are filled, PDF options dialog, "Open with" registration and the default-program question
