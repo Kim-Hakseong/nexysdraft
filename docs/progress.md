@@ -1,5 +1,16 @@
 # 진행 현황 — NexysDraft
 
+## 2026-12-08 draft5q (전기도면: RITTAL 로고 OLE 그리기, 아직 미흡한 부분)
+| 항목 | 판정 | 근거 |
+|---|---|---|
+| 근본 원인: 읽기는 하지만 그리지 않던 객체 종류(원본 그룹만 보관) — 보고 도면에 REGION 218·LEADER 5·OLE2FRAME 1·WIPEOUT 5·IMAGE 2 | 확인 | scratch olechk 집계 |
+| OLE2FRAME: CFB 안 Ole10Native BMP / OlePres000(DIB·WMF·EMF)에서 그림을 꺼내 화면·PDF에 그림. 위치는 OLE 머리의 틀 모서리(그룹 10/11은 LibreDWG 값이 틀림) | 수정: RITTAL 로고가 nanoCAD와 같은 자리·크기 | ole_picture_drawn, D5qTests 3개, nanoCAD 5 창 비교(work/elec2, 비공개) |
+| REGION: ACIS SAT(암호화 텍스트)의 모서리를 선·호로. LibreDWG가 4 KB마다 숫자 중간에서 끊은 레코드를 이어 붙임(안 하면 길이 1e12 선) | 수정: 218개 모두, 긴 선 0개 | region_leader_drawn, D5qTests.Region_Edges_From_Encrypted_Sat_Broken_Inside_A_Number |
+| LEADER: 경로 + 채운 화살표(DIMASZ × DIMSCALE) | 수정 | region_leader_drawn, D5qTests.Leader_Is_Its_Path_With_A_Filled_Arrow_Of_Dimasz_Times_Dimscale |
+| 셀프테스트 / dotnet test | PASS 94 · FAIL 0 / 77 통과 | work/gates/d5q_selftest.txt |
+| 문제 아님: 시트 밖 치수 1099·1006(nanoCAD에도 있음), 오른쪽 시트 틀 색(1픽셀 겹침뿐) | 확인 | nanoCAD 캡처·픽셀 표본(비공개) |
+| 남음: WIPEOUT·IMAGE(외부 파일)·그리기 순서 | 백로그 | next.md |
+
 ## 2026-12-08 draft5p (전기도면: 원은 사라졌지만 치수 조각이 엉뚱한 곳에 보인다)
 | 항목 | 판정 | 근거 |
 |---|---|---|
