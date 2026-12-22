@@ -70,7 +70,7 @@ public static class DrawingPdf
         int texts = 0;
         foreach (var sheet in pageSheets)
         {
-            var (ctx, info) = RenderSheet(doc, pdf, sheet, ents, mono);
+            var (ctx, info) = RenderSheet(doc, pdf, sheet, ents, mono, pageSheets);
             texts += info.Texts; infos.Add(info);
         }
         var bytes = pdf.Build(Path.GetFileNameWithoutExtension(doc.Path));
@@ -91,18 +91,44 @@ public static class DrawingPdf
         return pageSheets;
     }
 
-    static (Ctx ctx, PageInfo info) RenderSheet(Document doc, PdfWriter pdf, Sheet sheet, List<Entity> ents, bool mono = false)
+    enum Part { Skip, Whole, Clipped }
+    /// <summary>What of an entity belongs on a page (draft5t). Sheets often touch or even overlap a little, and the page margin around the sheet box
+    /// used to show the neighbours' frames as cut-off scraps. So: content of a neighbour sheet is left out, content that really runs across the
+    /// sheet edge (or covers several sheets) is cut at the sheet box, and the page's own content is drawn whole even where it sticks out into the
+    /// margin. Sheets drawn inside a larger sheet are content of the larger one. Text is never cut: it goes where its middle is.</summary>
+    static Part PartOn(Sheet page, List<Sheet> others, Entity e, (double x0, double y0, double x1, double y1) b)
+    {
+        if (others.Count == 0) return Part.Whole;
+        double tol = 1e-3 * Math.Max(page.W, page.H), cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+        bool Holds(Sheet a, double x0, double y0, double x1, double y1) => x0 >= a.X0 - tol && y0 >= a.Y0 - tol && x1 <= a.X1 + tol && y1 <= a.Y1 + tol;
+        bool Within(Sheet a, Sheet o) => Holds(a, o.X0, o.Y0, o.X1, o.Y1);
+        var beside = others.Where(o => !Within(page, o) && !Within(o, page)).ToList();   // neither inside this page's sheet nor around it
+        if (page.Label == "rest") return beside.Any(o => o.Contains(cx, cy)) ? Part.Skip : Part.Whole;
+        if (page.Contains(cx, cy))
+            return e is not (Text or MText) && beside.Any(o => b.x1 > o.X0 + tol && b.x0 < o.X1 - tol && b.y1 > o.Y0 + tol && b.y0 < o.Y1 - tol) && !Holds(page, b.x0, b.y0, b.x1, b.y1) ? Part.Clipped : Part.Whole;
+        if (b.x1 <= page.X0 + tol || b.x0 >= page.X1 - tol || b.y1 <= page.Y0 + tol || b.y0 >= page.Y1 - tol) return Part.Skip;   // only touches the edge
+        var owners = others.Where(o => o.Contains(cx, cy)).ToList();
+        if (owners.Count > 0 && (e is Text or MText || owners.Any(o => beside.Contains(o) && Holds(o, b.x0, b.y0, b.x1, b.y1)))) return Part.Skip;
+        return Part.Clipped;
+    }
+
+    static (Ctx ctx, PageInfo info) RenderSheet(Document doc, PdfWriter pdf, Sheet sheet, List<Entity> ents, bool mono = false, List<Sheet>? pages = null)
     {
         var paper = ChoosePaper(doc, sheet); double pw = paper.wMm * Pt, ph = paper.hMm * Pt;
         var page = pdf.AddPage(pw, ph);
         double w = Math.Max(1e-9, sheet.W), h = Math.Max(1e-9, sheet.H); double scale = Math.Min((pw - 2 * Margin) / w, (ph - 2 * Margin) / h);
         double ox = (pw - w * scale) / 2 - sheet.X0 * scale, oy = (ph - h * scale) / 2 - sheet.Y0 * scale;
         var ctx = new Ctx(doc, page, scale, ox, oy, sheet) { Mono = mono }; int texts = 0;
+        var others = pages == null ? new List<Sheet>() : pages.Where(s => s.Label != "rest" && s != sheet).ToList();
+        const double Pad = 0.5;   // pt: the sheet's own border keeps its full line width
         foreach (var e in ents)
         {
             var b = Bounds.Of(e, doc, 0); if (b == null) continue;
             if (b.Value.x1 < sheet.X0 || b.Value.x0 > sheet.X1 || b.Value.y1 < sheet.Y0 || b.Value.y0 > sheet.Y1) continue;
+            var part = PartOn(sheet, others, e, b.Value); if (part == Part.Skip) continue;
+            if (part == Part.Clipped) { page.BeginClip(ox + sheet.X0 * scale - Pad, oy + sheet.Y0 * scale - Pad, w * scale + 2 * Pad, h * scale + 2 * Pad); ctx.Clipping = true; }
             texts += ctx.Draw(e, null, Xform.Identity, 0);
+            if (part == Part.Clipped) { page.EndClip(); ctx.Clipping = false; }
         }
         var hs = ctx.TextMm.OrderBy(x => x).ToList();
         return (ctx, new PageInfo(sheet.Label, paper.name, paper.wMm, paper.hMm, paper.basis, texts, hs.Count > 0 ? hs[0] : 0, hs.Count > 0 ? hs[hs.Count / 10] : 0, hs.Count > 0 ? hs[hs.Count / 2] : 0));
@@ -112,7 +138,7 @@ public static class DrawingPdf
     public static int ExportPerSheet(Document doc, string mainPath, Result res)
     {
         int n = 0; string dir = Path.GetDirectoryName(Path.GetFullPath(mainPath))!, stem = Path.GetFileNameWithoutExtension(mainPath);
-        foreach (var s in res.Sheets) { if (s.Label == "rest") continue; ExportSheet(doc, Path.Combine(dir, stem + "__" + s.Label + ".pdf"), s, res.FontPath); n++; }
+        foreach (var s in res.Sheets) { if (s.Label == "rest") continue; ExportSheet(doc, Path.Combine(dir, stem + "__" + s.Label + ".pdf"), s, res.FontPath, pages: res.Sheets); n++; }
         return n;
     }
     /// <summary>One file of a PDF export set: kind = merged (all sheet pages) | sheet (one sheet) | overview (whole model space on one page).</summary>
@@ -135,7 +161,7 @@ public static class DrawingPdf
         {
             // one file per page of the merged PDF: sheets name__001 …, the content outside the sheets name__rest, an undetected drawing name__001
             var list = res?.Sheets ?? PageSheets(doc, doc.Entities.Where(e => !e.PaperSpace && Drawable(doc, e) && Visible(doc, e)).ToList(), out _);
-            foreach (var s in list) { string label = s.Label is { Length: > 0 } l ? l : "001"; string p = Path.Combine(dir, stem + "__" + label + ".pdf"); ExportSheet(doc, p, s, fontPath, mono); files.Add(new OutFile(p, "sheet", 1, ChoosePaper(doc, s).name)); }
+            foreach (var s in list) { string label = s.Label is { Length: > 0 } l ? l : "001"; string p = Path.Combine(dir, stem + "__" + label + ".pdf"); ExportSheet(doc, p, s, fontPath, mono, list); files.Add(new OutFile(p, "sheet", 1, ChoosePaper(doc, s).name)); }
         }
         if (overview)
         {
@@ -145,11 +171,11 @@ public static class DrawingPdf
         return (res, files);
     }
 
-    static void ExportSheet(Document doc, string path, Sheet sheet, string fontPath, bool mono = false)
+    static void ExportSheet(Document doc, string path, Sheet sheet, string fontPath, bool mono = false, List<Sheet>? pages = null)
     {
         var font = TrueTypeFont.Load(fontPath); var pdf = new PdfWriter(font);
         var ents = doc.Entities.Where(e => !e.PaperSpace && Drawable(doc, e) && Visible(doc, e)).ToList();
-        RenderSheet(doc, pdf, sheet, ents, mono);
+        RenderSheet(doc, pdf, sheet, ents, mono, pages);
         File.WriteAllBytes(path, pdf.Build(Path.GetFileNameWithoutExtension(path)));
     }
 
@@ -188,6 +214,14 @@ public static class DrawingPdf
         readonly Document _doc; readonly PdfWriter.Page _p; readonly double _k, _ox, _oy; readonly Sheet _sheet;
         /// <summary>Monochrome: every line, fill and text is black (like the monochrome plot style).</summary>
         public bool Mono;
+        /// <summary>The entity is being cut at the sheet box: parts of it that lie wholly outside are not written (hidden text would stay searchable).</summary>
+        public bool Clipping;
+        bool Outside(Entity e, Xform t)
+        {
+            var bb = Bounds.Of(e, _doc, 0); if (bb == null) return false; var b = bb.Value;
+            var c = new[] { new V3(b.x0, b.y0), new V3(b.x1, b.y0), new V3(b.x1, b.y1), new V3(b.x0, b.y1) }.Select(v => t.Apply(v)).ToList();
+            return c.Max(q => q.X) < _sheet.X0 || c.Min(q => q.X) > _sheet.X1 || c.Max(q => q.Y) < _sheet.Y0 || c.Min(q => q.Y) > _sheet.Y1;
+        }
         public Ctx(Document doc, PdfWriter.Page p, double k, double ox, double oy, Sheet sheet) { _doc = doc; _p = p; _k = k; _ox = ox; _oy = oy; _sheet = sheet; }
         (double x, double y) P(V3 v, Xform t) { var q = t.Apply(v); return (q.X * _k + _ox, q.Y * _k + _oy); }
         int ColorOf(Entity e, (int col, string layer)? ctx)
@@ -204,6 +238,7 @@ public static class DrawingPdf
         /// <summary>Draw one entity under a transform (block nesting); returns the number of text strings written.</summary>
         public int Draw(Entity e, (int col, string layer)? bctx, Xform t, int depth)
         {
+            if (Clipping && e is not Insert && Outside(e, t)) return 0;
             int texts = 0; int col = ColorOf(e, bctx); int rgb = Mono ? 0 : PrintColor(col);
             _p.Stroke(rgb); _p.LineWidth(LineWidthPt(e) * (depth == 0 ? 1 : 1));
             double k = t.ScaleFactor;
@@ -246,7 +281,7 @@ public static class DrawingPdf
                                     foreach (var ce in blk.Entities) { if (ce.Invisible) continue; var cl = _doc.LayerOf(ce.Layer); if (cl != null && ce.Layer != "0" && (cl.Off || cl.Frozen)) continue; if (ce is Text ct && ct.IsAttdef) continue; texts += Draw(ce, (col, e.Layer), W, depth + 1); }
                                 }
                         }
-                        foreach (var a in ins.Attribs) if (!a.Invisible && a.Text.Value != "") { DrawText(a.Text, t, rgb); texts++; }
+                        foreach (var a in ins.Attribs) if (!a.Invisible && a.Text.Value != "" && !(Clipping && Outside(a.Text, t))) { DrawText(a.Text, t, rgb); texts++; }
                         break;
                     }
                 case Unknown u:

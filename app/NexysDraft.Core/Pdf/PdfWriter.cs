@@ -28,6 +28,10 @@ public sealed class PdfWriter
         string _dash = "[] 0 d\n";
         /// <summary>Stroke dash pattern in points (on, off, on, off …); null or empty = solid.</summary>
         public void Dash(double[]? pattern) { string c = pattern == null || pattern.Length == 0 ? "[] 0 d\n" : "[" + string.Join(" ", pattern.Select(N)) + "] 0 d\n"; if (c != _dash) { S.Append(c); _dash = c; } }
+        /// <summary>Everything until <see cref="EndClip"/> is cut at the rectangle. The remembered pen state is dropped on both sides: Q brings the old one back.</summary>
+        public void BeginClip(double x, double y, double w, double h) { S.Append("q ").Append(N(x)).Append(' ').Append(N(y)).Append(' ').Append(N(w)).Append(' ').Append(N(h)).Append(" re W n\n"); Forget(); }
+        public void EndClip() { S.Append("Q\n"); Forget(); }
+        void Forget() { _stroke = _fill = _lw = _dash = ""; }
         public void Line(double x0, double y0, double x1, double y1) { S.Append(N(x0)).Append(' ').Append(N(y0)).Append(" m ").Append(N(x1)).Append(' ').Append(N(y1)).Append(" l S\n"); }
         /// <summary>Polyline (xy pairs) stroked; closed when asked.</summary>
         public void Polyline(ReadOnlySpan<double> xy, bool closed)
