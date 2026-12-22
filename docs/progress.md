@@ -12,6 +12,7 @@
 | 선택한 객체만 PDF(PDF 창의 탭, 우클릭 메뉴, `--selection`) | 추가 | pdf_selection_only |
 | 쪽 순서: 줄 판정에 시트 크기를 섞어 써서 뒤섞임 → 큰 시트 다음에 그 안의 작은 시트, 시트 속 번호가 이어지는 방향 | 수정: 보고 도면 AI1→24, TC1→160 / 샘플 7개는 순서 그대로 | D5uTests 5개 |
 | 셀프테스트 / dotnet test | PASS 101 · FAIL 0 / 100 통과 | |
+| v0.4.21 배포, 이 PC: Downloads\NexysDraft-v0.4.21-win64에 풀고 --register. 배포본으로 저장 재확인 | 완료 | zip SHA256 62E13266… |
 
 ## 2026-12-22 draft5t (PDF 쪽 여백에 이웃 시트의 잘린 조각이 보임)
 | 항목 | 판정 | 근거 |
