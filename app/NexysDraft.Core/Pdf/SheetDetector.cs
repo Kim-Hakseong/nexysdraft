@@ -60,7 +60,7 @@ public static class SheetDetector
         var best = candidates.OrderByDescending(c => c.cov).First();
         if (best.cov < MinCoverage || best.sheets.Count < MinSheets) return Fallback(doc);
         detected = true;
-        return ReadingOrder(best.sheets);
+        return ReadingOrder(doc, best.sheets);
     }
 
     static List<Sheet> Fallback(Document doc)
@@ -87,11 +87,54 @@ public static class SheetDetector
         for (int i = 0; i < 4; i++) { var a = pts[i]; var b = pts[(i + 1) % 4]; int turns = (Math.Abs(a.X - b.X) > tol ? 1 : 0) + (Math.Abs(a.Y - b.Y) > tol ? 1 : 0); if (turns != 1) return null; }
         return (x0, y0, x1, y1);
     }
-    static List<Sheet> ReadingOrder(List<Sheet> sheets)
+    /// <summary>Page order (draft5u). A sheet that holds smaller sheets comes first and its small sheets follow it. Side by side sheets go row by row
+    /// (left → right, top → bottom); when the numbers written in the sheets (AI1, AI3 … TC01~08, TC09~16 … "3/12") rise better down the columns,
+    /// column by column. "Same row" is measured with the smaller of the two sheets: the old rule used one height for all sizes and mixed the rows.</summary>
+    static List<Sheet> ReadingOrder(Document doc, List<Sheet> sheets)
     {
-        double h = sheets.Average(s => s.H); var rows = new List<List<Sheet>>();
-        foreach (var s in sheets.OrderByDescending(s => s.Y1)) { var row = rows.FirstOrDefault(r => Math.Abs(r[0].Y1 - s.Y1) < h * 0.5); if (row == null) rows.Add(new List<Sheet> { s }); else row.Add(s); }
-        var ordered = rows.SelectMany(r => r.OrderBy(s => s.X0)).ToList();
+        var parent = sheets.Select(s => sheets.Where(o => o != s && o.W * o.H > 2 * s.W * s.H && o.Contains((s.X0 + s.X1) / 2, (s.Y0 + s.Y1) / 2)).OrderBy(o => o.W * o.H).FirstOrDefault()).ToList();
+        var numbers = Numbers(doc, sheets); var ordered = new List<Sheet>();
+        void Add(Sheet? under)
+        {
+            var kids = sheets.Where((s, i) => ReferenceEquals(parent[i], under)).ToList(); if (kids.Count == 0) return;
+            var rows = Lines(kids, s => -s.Y1, s => s.H, s => s.X0); var cols = Lines(kids, s => s.X0, s => s.W, s => -s.Y1);
+            foreach (var s in Rising(cols, numbers) > Rising(rows, numbers) ? cols : rows) { ordered.Add(s); Add(s); }
+        }
+        Add(null);
         return ordered.Select((s, i) => s with { Label = (i + 1).ToString("D3") }).ToList();
+    }
+    static List<Sheet> Lines(List<Sheet> sheets, Func<Sheet, double> across, Func<Sheet, double> size, Func<Sheet, double> along)
+    {
+        var lines = new List<List<Sheet>>();
+        foreach (var s in sheets.OrderBy(across)) { var line = lines.LastOrDefault(); if (line == null || across(s) - across(line[0]) >= 0.5 * Math.Min(size(line[0]), size(s))) lines.Add(new List<Sheet> { s }); else line.Add(s); }
+        return lines.SelectMany(l => l.OrderBy(along)).ToList();
+    }
+    static readonly System.Text.RegularExpressions.Regex Numbered = new(@"^\s*(\D*\p{L}\D*?)0*(\d{1,5})(?!\d)"), OfTotal = new(@"^\s*(\d{1,4})\s*/\s*(\d{1,4})\s*$");
+    /// <summary>For each sheet the smallest number after each word written in it ("AI" → 1).</summary>
+    static Dictionary<Sheet, Dictionary<string, int>> Numbers(Document doc, List<Sheet> sheets)
+    {
+        var r = sheets.ToDictionary(s => s, _ => new Dictionary<string, int>());
+        void Put(string text, double x, double y)
+        {
+            string key; int n; var m = OfTotal.Match(text);
+            if (m.Success && int.Parse(m.Groups[1].Value) <= int.Parse(m.Groups[2].Value)) { key = "/" + m.Groups[2].Value; n = int.Parse(m.Groups[1].Value); }
+            else { m = Numbered.Match(text); if (!m.Success) return; key = m.Groups[1].Value.Trim().ToUpperInvariant(); if (key.Length < 2) return; n = int.Parse(m.Groups[2].Value); }
+            var at = sheets.Where(s => s.Contains(x, y)).OrderBy(s => s.W * s.H).FirstOrDefault(); if (at == null) return;
+            var d = r[at]; if (!d.TryGetValue(key, out int old) || n < old) d[key] = n;
+        }
+        foreach (var e in doc.Entities)
+        {
+            if (e.PaperSpace) continue;
+            if (e is Text t) Put(t.Value, t.Pos.X, t.Pos.Y);
+            else if (e is Insert ins) foreach (var a in ins.Attribs) Put(a.Value, a.Text.Pos.X, a.Text.Pos.Y);
+        }
+        return r;
+    }
+    /// <summary>How often the shared numbers rise from one page to the next, minus how often they fall.</summary>
+    static int Rising(List<Sheet> order, Dictionary<Sheet, Dictionary<string, int>> numbers)
+    {
+        int score = 0;
+        for (int i = 1; i < order.Count; i++) { int d = 0; foreach (var (k, n) in numbers[order[i]]) if (numbers[order[i - 1]].TryGetValue(k, out int before)) d += Math.Sign(n - before); score += Math.Sign(d); }
+        return score;
     }
 }

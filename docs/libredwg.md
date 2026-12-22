@@ -76,3 +76,8 @@
 - **ACIS SAT(REGION·3DSOLID·BODY 그룹 1/3)**: 4 KB 단위로 끊어 그룹 1을 새로 시작한다 — 숫자 한가운데서도. '#'으로 끝나지 않은 줄은 다음 줄에 이어 붙여 읽는다(UnknownShapes).
 - **OLE2FRAME 그룹 10/11**: 틀 위치가 아닌 값이 나온다. 틀은 그룹 310 데이터 앞머리의 모서리 좌표에서 읽는다(UnknownShapes.FrameCorners).
 - nanoCAD 5도 같은 DXF를 읽으므로 이 세 가지는 nanoCAD 비교로는 드러나지 않는다. 기준은 DWG TrueView 2027(원본 DWG를 AutoCAD 엔진으로).
+
+## draft5u (2026-12-22) — dxf2dwg가 만든 DWG를 AutoCAD가 거부하는 경우 (확정: TrueView 2027, 최소 파일로 분리)
+- **SPLINE 가중치(41)**: 직전 제어점에 붙인다. 41을 한데 모아 쓰면 마지막만 남고 나머지는 0 → AutoCAD가 DWG를 거부. 점마다 10/20/30/41로 쓴다. 플래그(70)에 16이 없으면 가중치를 아예 쓰지 않는다(12 → 28로 준다).
+- **REGION·3DSOLID·BODY**: SAT가 온전해도 한 개만 있으면 거부된다. DXF의 `^ `도 풀지 않는다. 우회: DWG용 중간 DXF에는 외곽선으로 쓴다.
+- **DIMSTYLE 340이 없는 STYLE을 가리킴**: 경고 없이 만들지만 AutoCAD가 거부한다.

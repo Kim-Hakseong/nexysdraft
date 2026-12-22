@@ -114,7 +114,7 @@ public static class FontCompat
     public static List<FontFix> Plan(Document doc, FontCompatMode mode, IEnumerable<string>? dirs = null)
     {
         var use = KoreanUse(doc); var fixes = new List<FontFix>();
-        foreach (var s in doc.Styles)
+        foreach (var s in doc.TextStyles())
         {
             int n = use.GetValueOrDefault(s.Name);
             bool missing = n > 0 && !StyleOk(s, dirs), nonAscii = NonAsciiFont(s);

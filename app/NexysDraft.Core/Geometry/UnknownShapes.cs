@@ -90,6 +90,21 @@ public static class UnknownShapes
         return sb.ToString();
     }
 
+    /// <summary>The record with every SAT line whole again: LibreDWG breaks a line at each 4 KB block of the DWG's data, and AutoCAD cannot restore
+    /// such a model ("Cannot restore object from ShapeManager representation"). A line goes on until its '#' ('|' when encrypted); longer than
+    /// 255 characters it is continued with group 3 (draft5u).</summary>
+    public static List<Group> WholeSat(List<Group> raw)
+    {
+        int first = raw.FindIndex(g => g.Code == 1); if (first < 0) return raw;
+        var lines = new List<string>(); foreach (var g in raw) { if (g.Code >= 1000) break; if (g.Code == 1) lines.Add(g.Value); else if (g.Code == 3 && lines.Count > 0) lines[^1] += g.Value; }
+        string h0 = lines[0].TrimStart(); if (lines.Count < 4 || h0 == "") return raw; char stop = char.IsDigit(h0[0]) ? '#' : '|';
+        var whole = lines.Take(3).ToList(); bool open = false;
+        foreach (var l in lines.Skip(3)) { if (open) whole[^1] += l; else whole.Add(l); open = !whole[^1].TrimEnd().EndsWith(stop); }
+        var o = raw.Take(first).ToList();
+        foreach (var l in whole) for (int i = 0; i == 0 || i < l.Length; i += 255) o.Add(new Group(i == 0 ? 1 : 3, l.Substring(i, Math.Min(255, l.Length - i))));
+        o.AddRange(raw.Skip(first).SkipWhile(g => g.Code is 1 or 3)); return o;
+    }
+
     static bool TrimmedEndsWithHash(StringBuilder sb) { for (int i = sb.Length - 1; i >= 0; i--) { if (char.IsWhiteSpace(sb[i])) continue; return sb[i] == '#'; } return false; }
 
     /// <summary>Plan view of an ACIS model: every edge as a polyline (straight edges between their vertices, circular / elliptical edges

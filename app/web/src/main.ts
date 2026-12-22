@@ -2,7 +2,8 @@
 import { bridge } from './bridge';
 import { Doc } from './doc';
 import { I } from './icons';
-import { CommandBar, FileRail, LayerRail, PropsRail, showLossThenSave, showPdfExport } from './rails';
+import { CommandBar, FileRail, LayerRail, PropsRail, showLossThenSave } from './rails';
+import { setPdfSource, showPdfExport } from './pdf';
 import { installTests } from './test';
 import { esc, fmtInt, h, H, Hreset } from './util';
 import { CanvasView } from './view';
@@ -106,6 +107,8 @@ ftr.addEventListener('click', e => { if ((e.target as HTMLElement).closest('[dat
 view.onSelectionChanged = () => { props.render(S ?? {}, doc, Array.from(view.selection)); bridge.call('select', { ids: Array.from(view.selection) }); };
 view.onPrompt = t => { cmd.prompt(t); renderToolbar(); if (view.wantsText()) cmd.input.focus(); };   // text entry: the command line takes the keys (Korean IME composes there)
 cmd.spaceLiteral = () => view.wantsText();
+view.onPdfSelection = () => showPdfExport('selection');
+setPdfSource({ doc: () => doc, selection: () => Array.from(view.selection) });
 view.onHistory = t => cmd.add(t);
 view.onModes = () => renderModes();
 view.onFocusRail = which => { if (which === 'props') { props.el.scrollIntoView({ block: 'nearest' }); (props.body.querySelector('select, textarea, input') as HTMLElement | null)?.focus(); cmd.add(xl('PROPERTIES — rail focused')); } };
@@ -181,7 +184,7 @@ function showHelp() {
     <p><b>선택</b> 클릭 · 빈 곳을 클릭하고 마우스를 옮긴 뒤 다시 클릭(또는 드래그): <b>오른쪽으로 = 파란 실선 창</b>(완전히 안에 든 것만), <b>왼쪽으로 = 초록 점선 교차</b>(조금이라도 걸친 것 전부) · Shift = 추가/제거 · Ctrl+A 전체 · Del 삭제 · Esc 취소.</p>
     <p><b>명령줄</b> 글자를 치면 바로 명령줄로 · Enter/Space = 확정·마지막 명령 반복 · Esc = 취소 · 우클릭 짧게(&lt;250 ms) = 확정·반복, 길게 = 메뉴(RIGHTCLICK TIMED/ENTER/MENU) · <code>x,y</code> · <code>@dx,dy</code> · <code>@길이&lt;각도</code> · 숫자 = 직접 거리. L · PL · C · <b>REC</b> 사각형 · <b>A</b> 호(3점) · <b>EL</b> 타원 · <b>POL</b> 다각형 · <b>PO</b> 점 · <b>DT</b> 문자 · <b>T</b> 여러 줄 문자 · DLI · M · CO · RO · MI · O · S · <b>TR</b> 자르기 · <b>EX</b> 연장 · E · U · Z(A/E/W/P) · RE 재생성 · R 다시 그리기 · LA · PR · DI 거리 · ID 좌표.</p>
     <p><b>새 도면</b> Ctrl+N · NEW (파일 없이 실행하면 새 도면으로 시작)</p>
-    <p><b>PDF</b> Ctrl+P → <b>흑백</b>을 체크하면 모든 선과 문자가 검정으로 나옵니다(선택은 기억됨). <b>연결 프로그램</b> NexysDraft를 한 번 실행하면 DWG·DXF 파일의 "연결 프로그램" 목록에 올라갑니다. 기본 프로그램으로 바꾸려면 명령 DEFAULT.</p>
+    <p><b>PDF</b> Ctrl+P → 쪽 썸네일에서 원하는 쪽만 고르거나, 도면에서 드래그로 선택한 객체만 내보낼 수 있습니다. <b>흑백</b>을 체크하면 모든 선과 문자가 검정으로 나옵니다(선택은 기억됨). <b>연결 프로그램</b> NexysDraft를 한 번 실행하면 DWG·DXF 파일의 "연결 프로그램" 목록에 올라갑니다. 기본 프로그램으로 바꾸려면 명령 DEFAULT.</p>
     <p><b>그립 편집</b> 객체를 선택하면 나오는 네모 점을 끌거나, 클릭 → 이동 → 클릭 · 선의 끝 = 늘이기/줄이기 · 선의 중간·원의 중심 = 이동 · 원의 사분점 = 반지름 · Esc = 취소</p>
     <p><b>자르기/연장 모드</b> 표준 모드(기본): TR → 기준 객체 선택 → Enter → 자를 곳을 계속 클릭, Esc = 끝 (선택 없이 Enter = 모든 객체가 기준) / 빠른 모드: 바로 클릭 · 끌기 · 빈 곳 두 번 클릭 = 울타리 · 옵션 O 모드 전환, T 기준, F 울타리, C 교차, R 지우기, U 취소</p>
     <p><b>자르기/연장</b> TR: 지울 부분을 클릭(다른 객체와 만나는 곳까지 잘림) · EX: 늘릴 끝 쪽을 클릭(가장 가까운 객체까지) · Shift+클릭 = 반대 동작 · 드래그 = 선에 걸친 것 한꺼번에 · T = 기준 객체 직접 지정.</p>

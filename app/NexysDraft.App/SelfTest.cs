@@ -74,6 +74,9 @@ public static class SelfTest
         if (Arg("--zoom") != "") { var z = Arg("--zoom").Split(','); if (z.Length == 4) await JS(w, $"nx.test.view.zoomWindow([{z[0]},{z[1]}],[{z[2]},{z[3]}]); return true;"); }
         if (Arg("--select") == "all") await JS(w, "await nx.test.cmd('all'); return true;");
         if (Arg("--check") == "1") await JS(w, "return await nx.test.saveCheck(true);");   // leaves the DWG pre-check dialog open for the capture
+        if (Arg("--box") != "") { var z = Arg("--box").Split(','); await JS(w, $"await nx.test.selectWindow({z[0]},{z[1]},{z[2]},{z[3]}); return true;"); }
+        if (Arg("--pdf") != "") await JS(w, "nx.test.key('p', { ctrl: true }); for (let i = 0; i < 300; i++) { await nx.test.settle(100); const c = Array.from(document.querySelectorAll('.pdf-opt .pg canvas')); if (c.length && c.every(x => x.dataset.done)) break; } return true;");
+        if (int.TryParse(Arg("--pdf"), out int off) && off > 0) await JS(w, $"document.querySelector('.pdf-opt [data-b=none]').click(); Array.from(document.querySelectorAll('.pdf-opt .pg')).slice(0, {off}).forEach(x => x.click()); await nx.test.settle(60); return true;");
         await Shot(w, Arg("--name", "shot"));
         if (Arg("--texts") == "1") { var t = await JS(w, "return nx.test.texts();"); File.WriteAllText(Path.Combine(OutDir, Arg("--name", "shot") + "_texts.json"), t.GetRawText()); }
     }
@@ -664,6 +667,42 @@ public static class SelfTest
         await Shot(w, "19_ole_region_leader");
     }
 
+    // ================================================================== draft5u: PDF dialog — page thumbnails, pick, selected objects only
+    static async Task PdfPickAsync(MainWindow w, string dir)
+    {
+        string before = w.Engine.Doc?.Path ?? "";
+        var d = Core.Model.Document.CreateNew(); var f = new Core.Model.Block { Name = "FRAME", Handle = d.NewHandle(), EndHandle = d.NewHandle(), RecordHandle = d.NewHandle() };
+        void Side(double x0, double y0, double x1, double y1) => f.Entities.Add(new Core.Model.Line { P0 = new(x0, y0), P1 = new(x1, y1), Handle = d.NewHandle(), Layer = "0", Dirty = true });
+        Side(0, 0, 420, 0); Side(420, 0, 420, 297); Side(420, 297, 0, 297); Side(0, 297, 0, 0); d.Blocks["FRAME"] = f; d.BlockOrder.Add("FRAME");
+        void Add(Core.Model.Entity e) { e.Handle = d.NewHandle(); e.Layer = "0"; e.Dirty = true; e.Owner = d.ModelSpaceHandle; d.Entities.Add(e); }
+        for (int i = 0; i < 3; i++) { Add(new Core.Model.Insert { Block = "FRAME", Pos = new(i * 420, 0) }); for (int k = 0; k <= i; k++) for (int q = 0; q < 3; q++) Add(new Core.Model.Circle { Center = new(i * 420 + 80 + k * 100, 80 + q * 60), Radius = 20 }); }
+        Directory.CreateDirectory(dir); string src = Path.Combine(dir, "pdf_pick.dxf"); DxfWriter.Write(d, src, DxfWriter.Mode.R2000, FontCompat.Plan(d), false, true); await Open(w, src);
+        const string wait = "for (let i = 0; i < 100; i++) { await nx.test.settle(40); const c = Array.from(document.querySelectorAll('.pdf-opt .pg canvas')); if (c.length && c.every(x => x.dataset.done)) break; }";
+        const string ink = "const ink = c => { const p = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < p.length; i += 4) if (p[i] > 40) n++; return n; };";
+        var r = await JS(w, "await nx.test.key('Escape'); nx.test.view.setSelection([]); nx.test.key('p', { ctrl: true }); " + wait + ink + @"
+            const on = () => document.querySelectorAll('.pdf-opt .pg.on').length, pg = Array.from(document.querySelectorAll('.pdf-opt .pg')), q = s => document.querySelector('.pdf-opt ' + s);
+            const o = { pages: pg.length, start: on(), ink: pg.map(p => ink(p.querySelector('canvas'))), extrasAll: q('[data-f=sheets]').checked };
+            q('[data-b=none]').click(); o.none = on(); o.goOff = q('[data-b=go]').disabled; pg[1].click(); o.one = on(); o.extrasOne = q('[data-f=sheets]').checked;
+            q('[data-b=all]').click(); o.all = on(); q('[data-b=none]').click(); pg[0].click(); pg[2].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); o.range = on(); pg[1].click(); o.left = on(); return o;");
+        await Shot(w, "20_pdf_pages"); await JS(w, "await nx.test.key('Escape'); return true;");
+        int N(string k) => r.GetProperty(k).GetInt32(); var inks = r.GetProperty("ink").EnumerateArray().Select(x => x.GetInt32()).ToList();
+        GB("pdf_pick_thumbnails", N("pages") == 3 && inks.Count == 3 && inks[0] > 50 && inks[1] > inks[0] && inks[2] > inks[1], $"3 sheets with 3 / 6 / 9 circles: thumbnail pixels {string.Join(" < ", inks)}");
+        GB("pdf_pick_select_all_none_range", N("start") == 3 && N("none") == 0 && r.GetProperty("goOff").GetBoolean() && N("one") == 1 && N("all") == 3 && N("range") == 3 && N("left") == 2 && r.GetProperty("extrasAll").GetBoolean() && !r.GetProperty("extrasOne").GetBoolean(), r.GetRawText());
+        string picked = Path.Combine(dir, "picked.pdf"); await JS(w, $"return await nx.bridge.call('exportPdfTo', {{ path: {JsonSerializer.Serialize(picked)}, pages: ['001', '003'], sheets: false, overview: false }});");
+        GB("pdf_pick_export", File.Exists(picked) && w.Engine.LastPdf?.Pages == 2 && w.Engine.LastPdfFiles.Count == 1, w.Engine.StatusText);
+        // drag over three circles of sheet 3 → the dialog starts on "selected objects only" → one page with those three
+        var sr = await JS(w, "nx.test.view.zoomExtents(); await nx.test.settle(60); const ids = await nx.test.selectWindow(890, 40, 950, 230); nx.test.key('p', { ctrl: true }); await nx.test.settle(200); " + ink + "const s = document.querySelector('.pdf-opt .p-sel'); return { n: ids.length, ids, shown: !!s && s.style.display !== 'none', ink: s ? ink(s.querySelector('canvas')) : 0 };");
+        await Shot(w, "21_pdf_selection"); await JS(w, "await nx.test.key('Escape'); return true;");
+        string part = Path.Combine(dir, "selection.pdf"); await JS(w, $"return await nx.bridge.call('exportPdfTo', {{ path: {JsonSerializer.Serialize(part)}, ids: {sr.GetProperty("ids").GetRawText()}, sheets: false, overview: false }});");
+        var ps = w.Engine.LastPdf?.Sheets.FirstOrDefault();
+        GB("pdf_selection_only", sr.GetProperty("n").GetInt32() == 3 && sr.GetProperty("shown").GetBoolean() && sr.GetProperty("ink").GetInt32() > 50 && File.Exists(part) && w.Engine.LastPdf?.Pages == 1 && ps != null && Math.Abs(ps.W - 40) < 0.5 && Math.Abs(ps.H - 160) < 0.5, $"dragged {sr.GetProperty("n").GetInt32()} circles, page area {ps?.W:0.#} × {ps?.H:0.#} (want 40 × 160)");
+        // same-named text styles used to stop every save (DXF and DWG)
+        w.Engine.Doc!.Styles.Add(new Core.Model.TextStyle { Name = "Standard", Font = "없는글꼴.ttf", Handle = w.Engine.Doc.NewHandle() }); w.Engine.Doc.Styles.Add(new Core.Model.TextStyle { Name = "standard", Font = "없는글꼴2.ttf", Handle = w.Engine.Doc.NewHandle() });
+        string sx = Path.Combine(dir, "dupstyle.dxf"), sg = Path.Combine(dir, "dupstyle.dwg"); foreach (var x in new[] { sx, sg }) if (File.Exists(x)) File.Delete(x);
+        bool okx = await w.Engine.SaveAsync(sx), okg = await w.Engine.SaveAsync(sg); GB("save_with_same_named_styles", okx && okg && File.Exists(sx) && File.Exists(sg), w.Engine.StatusText);
+        if (File.Exists(before)) await Open(w, before);
+    }
+
     // ================================================================== draft5m: polylines with width are filled, PDF options dialog, "Open with" registration and the default-program question
     static async Task WideAssocAsync(MainWindow w)
     {
@@ -684,6 +723,7 @@ public static class SelfTest
         // PDF button: options dialog with the monochrome checkbox; Esc closes it without exporting
         var pd = await JS(w, "await nx.test.key('Escape'); document.querySelector('.hdr-tools [data-a=pdf]').click(); await nx.test.settle(60); const box = document.querySelector('.pdf-opt [data-f=mono]'); const open = !!box; const go = !!document.querySelector('.pdf-opt [data-b=go]'); await nx.test.key('Escape'); await nx.test.settle(60); return { open, go, closed: !document.querySelector('.pdf-opt') };");
         GB("pdf_options_dialog", pd.GetProperty("open").GetBoolean() && pd.GetProperty("go").GetBoolean() && pd.GetProperty("closed").GetBoolean(), pd.GetRawText());
+        await PdfPickAsync(w, Path.Combine(OutDir, "files"));
         // the monochrome export through the bridge command the dialog uses
         string mono = Path.Combine(OutDir, "files", "wide_mono.pdf");
         await w.Engine.ExportPdfAsync(mono, true, false, false, true, true);

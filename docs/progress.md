@@ -1,5 +1,18 @@
 # 진행 현황 — NexysDraft
 
+## 2026-12-22 draft5u (전기 도면이 저장되지 않음 · PDF 쪽 고르기 · 선택 부분만 PDF · PDF 쪽 순서)
+| 항목 | 판정 | 근거 |
+|---|---|---|
+| 저장 실패 원인: 같은 이름의 글꼴 스타일이 둘 이상이면 저장 준비 중 오류(`Key: Standard`). 지우기와 무관하게 DXF·DWG 모두 불가. 알림은 상태 줄뿐 | 확인·수정 | v0.4.20 CLI 재현, D5uTests |
+| 저장 실패를 창으로 알림(PDF 실패도) | 수정 | MainWindow.SaveOrTell |
+| 저장은 되지만 AutoCAD가 거부하던 원인 4가지: 치수 코드 12의 자리, 빠진 글꼴 스타일을 가리키는 치수 스타일, 유리 SPLINE 가중치, REGION | 수정 | TrueView 2027 콘솔로 하나씩 분리, docs/libredwg.md |
+| 보고 도면에서 137개를 지우고 저장한 DXF·DWG | TrueView 오류 0, DWG는 창에서 그림 확인 | scratch edxf/edwg |
+| 샘플 DWG 7개를 DXF·DWG로 저장(14개) | TrueView 모두 열림 | scratch oth |
+| PDF 창: 쪽 썸네일, 전체 선택·선택 해제·Shift 범위, 고른 쪽만 | 추가 | pdf_pick_* 관문 3개 |
+| 선택한 객체만 PDF(PDF 창의 탭, 우클릭 메뉴, `--selection`) | 추가 | pdf_selection_only |
+| 쪽 순서: 줄 판정에 시트 크기를 섞어 써서 뒤섞임 → 큰 시트 다음에 그 안의 작은 시트, 시트 속 번호가 이어지는 방향 | 수정: 보고 도면 AI1→24, TC1→160 / 샘플 7개는 순서 그대로 | D5uTests 5개 |
+| 셀프테스트 / dotnet test | PASS 101 · FAIL 0 / 100 통과 | |
+
 ## 2026-12-22 draft5t (PDF 쪽 여백에 이웃 시트의 잘린 조각이 보임)
 | 항목 | 판정 | 근거 |
 |---|---|---|

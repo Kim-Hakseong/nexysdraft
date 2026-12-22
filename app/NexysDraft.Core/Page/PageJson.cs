@@ -13,7 +13,7 @@ public static class PageJson
     public static byte[] DocMessage(Document doc)
     {
         var fontOf = new Dictionary<string, (string font, bool shx)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var s in doc.Styles) fontOf[s.Name] = (s.TrueTypeFamily ?? s.Font, s.TrueTypeFamily == null && (s.Font.EndsWith(".shx", StringComparison.OrdinalIgnoreCase) || !s.Font.Contains('.')));
+        foreach (var s in doc.TextStyles()) fontOf[s.Name] = (s.TrueTypeFamily ?? s.Font, s.TrueTypeFamily == null && (s.Font.EndsWith(".shx", StringComparison.OrdinalIgnoreCase) || !s.Font.Contains('.')));
         var ms = new MemoryStream(1 << 20);
         using var w = new Utf8JsonWriter(ms, new JsonWriterOptions { SkipValidation = true });
         w.WriteStartObject(); w.WriteString("ev", "doc"); w.WritePropertyName("doc"); w.WriteStartObject();
@@ -22,7 +22,7 @@ public static class PageJson
         foreach (var l in doc.Layers) { w.WriteStartObject(); w.WriteString("name", l.Name); w.WriteNumber("color", l.Color); if (l.TrueColor != null) w.WriteNumber("tc", l.TrueColor.Value); w.WriteBoolean("off", l.Off); w.WriteBoolean("frozen", l.Frozen); w.WriteBoolean("locked", l.Locked); w.WriteString("lt", l.Linetype); w.WriteNumber("lw", l.Lineweight); w.WriteEndObject(); }
         w.WriteEndArray();
         w.WritePropertyName("styles"); w.WriteStartArray();
-        foreach (var s in doc.Styles) { w.WriteStartObject(); w.WriteString("name", s.Name); w.WriteString("font", s.Font); if (s.TrueTypeFamily != null) w.WriteString("ttf", s.TrueTypeFamily); w.WriteString("big", s.BigFont); w.WriteNumber("wf", s.WidthFactor); w.WriteEndObject(); }
+        foreach (var s in doc.TextStyles()) { w.WriteStartObject(); w.WriteString("name", s.Name); w.WriteString("font", s.Font); if (s.TrueTypeFamily != null) w.WriteString("ttf", s.TrueTypeFamily); w.WriteString("big", s.BigFont); w.WriteNumber("wf", s.WidthFactor); w.WriteEndObject(); }
         w.WriteEndArray();
         w.WritePropertyName("ltypes"); w.WriteStartArray();
         foreach (var l in doc.Linetypes) { w.WriteStartObject(); w.WriteString("name", l.Name); w.WritePropertyName("pattern"); w.WriteStartArray(); foreach (var p in l.Pattern) w.WriteNumberValue(p); w.WriteEndArray(); w.WriteEndObject(); }

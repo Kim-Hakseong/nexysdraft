@@ -1,9 +1,9 @@
-# next — NexysDraft 다음 런 후보 (draft5t 종료 시점, 2026-12-22, v0.4.20)
+# next — NexysDraft 다음 런 후보 (draft5u 종료 시점, 2026-12-22, v0.4.21)
 
 ## 사용자 확인이 먼저
 - docs/report-draft5h.md §사용자 확인: 평소 도면의 점선·해치 모양, 예제 도면 수준과 표제란 양식.
 - docs/report-draft5g.md §사용자 확인: 자르기·연장·추적 가이드·선택 상자의 체감(추적 10픽셀·획득 0.35초), 한국어 문구.
-- **동료 PC의 TrueView에서 열리는지**(docs/report-draft5f.md): v0.4.5 이상으로 다시 저장한 DWG. 그래도 중단되면 TrueView/AutoCAD 버전과 그 파일.
+- **동료 PC의 TrueView에서 열리는지**(docs/report-draft5f.md): v0.4.21 이상으로 다시 저장한 DWG. 그래도 중단되면 TrueView/AutoCAD 버전과 그 파일.
 - 예전 Gemini CLI(`gemini`)에서 스킬이 잡히는지(이 PC에는 없음 — Antigravity CLI로만 확인).
 - docs/report-draft5b.md: 실제 키보드 F10·Alt, 우클릭 시간 감지 체감. 헤더 이름 줄(제품군 통일) 결정.
 

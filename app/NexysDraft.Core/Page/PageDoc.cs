@@ -13,12 +13,12 @@ public static class PageDoc
     public static Dictionary<string, object?> Snapshot(Document doc)
     {
         var fontOf = new Dictionary<string, (string font, bool shx)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var s in doc.Styles) fontOf[s.Name] = (s.TrueTypeFamily ?? s.Font, s.TrueTypeFamily == null && (s.Font.EndsWith(".shx", StringComparison.OrdinalIgnoreCase) || !s.Font.Contains('.')));
+        foreach (var s in doc.TextStyles()) fontOf[s.Name] = (s.TrueTypeFamily ?? s.Font, s.TrueTypeFamily == null && (s.Font.EndsWith(".shx", StringComparison.OrdinalIgnoreCase) || !s.Font.Contains('.')));
         return new()
         {
             ["path"] = doc.Path, ["version"] = doc.Version, ["codepage"] = doc.CodePage,
             ["layers"] = doc.Layers.Select(l => new { name = l.Name, color = l.Color, tc = l.TrueColor, off = l.Off, frozen = l.Frozen, locked = l.Locked, lt = l.Linetype, lw = l.Lineweight }).ToList(),
-            ["styles"] = doc.Styles.Select(s => new { name = s.Name, font = s.Font, ttf = s.TrueTypeFamily, big = s.BigFont, wf = s.WidthFactor }).ToList(),
+            ["styles"] = doc.TextStyles().Select(s => new { name = s.Name, font = s.Font, ttf = s.TrueTypeFamily, big = s.BigFont, wf = s.WidthFactor }).ToList(),
             ["ltypes"] = doc.Linetypes.Select(l => new { name = l.Name, pattern = l.Pattern }).ToList(),
             ["ltscale"] = doc.HeaderDouble("$LTSCALE", 1),
             ["view"] = Dxf.DxfWriter.SavedView(doc) is { } sv ? new[] { sv.cx, sv.cy, sv.h, sv.aspect } : null,

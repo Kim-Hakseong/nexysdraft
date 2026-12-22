@@ -17,6 +17,8 @@ public static class DrawingPdf
     public sealed record Result(string Path, int Pages, List<Sheet> Sheets, bool SheetsDetected, double Ms, int Texts, string FontPath)
     {
         public List<PageInfo> PageInfos { get; init; } = new();
+        /// <summary>Every page the drawing has; <c>Sheets</c> are the ones written (fewer when the user picked pages).</summary>
+        public List<Sheet> AllSheets { get; init; } = new();
     }
     public const double A3W = 1190.55, A3H = 841.89, MarginMm = 10, Margin = MarginMm * 72 / 25.4;
     public static readonly (string name, double w, double h)[] Iso = { ("A4", 297, 210), ("A3", 420, 297), ("A2", 594, 420), ("A1", 841, 594), ("A0", 1189, 841) };
@@ -60,22 +62,44 @@ public static class DrawingPdf
     /// <summary>Scale (paper mm per drawing unit) for a sheet on its chosen paper with the 10 mm margin.</summary>
     public static double MmPerUnit(Document doc, Sheet sheet) { var p = ChoosePaper(doc, sheet); return Math.Min((p.wMm - 2 * MarginMm) / Math.Max(1e-9, sheet.W), (p.hMm - 2 * MarginMm) / Math.Max(1e-9, sheet.H)); }
 
-    public static Result Export(Document doc, string path, string? fontPath = null, bool mono = false)
+    /// <summary>Which part of the drawing to print (draft5u): page labels of <see cref="Pages"/> ("001", "rest") or the handles of selected objects; neither = everything.</summary>
+    public sealed record Pick(IReadOnlyCollection<string>? Labels = null, IReadOnlyCollection<string>? Handles = null);
+    static List<Entity> Printable(Document doc, Pick? pick = null)
+    {
+        var only = pick?.Handles == null ? null : new HashSet<string>(pick.Handles, StringComparer.OrdinalIgnoreCase);
+        return doc.Entities.Where(e => !e.PaperSpace && (only == null || only.Contains(e.Handle)) && Drawable(doc, e) && Visible(doc, e)).ToList();
+    }
+    /// <summary>The pages the drawing would print as, in order (the PDF dialog's thumbnails).</summary>
+    public static List<Sheet> Pages(Document doc) => PageSheets(doc, Printable(doc), out _);
+    /// <summary>One page around the selected objects.</summary>
+    static Sheet SelectionSheet(Document doc, List<Entity> ents)
+    {
+        var bs = ents.Select(e => Bounds.Of(e, doc, 0)).Where(b => b != null).Select(b => b!.Value).ToList();
+        if (bs.Count == 0) throw new InvalidOperationException("nothing printable is selected");
+        double x0 = bs.Min(b => b.x0), y0 = bs.Min(b => b.y0), x1 = bs.Max(b => b.x1), y1 = bs.Max(b => b.y1), min = 0.02 * Math.Max(Math.Max(x1 - x0, y1 - y0), 1e-6);
+        if (x1 - x0 < min) { double c = (x0 + x1) / 2; x0 = c - min / 2; x1 = c + min / 2; }   // a single straight line has no width or height
+        if (y1 - y0 < min) { double c = (y0 + y1) / 2; y0 = c - min / 2; y1 = c + min / 2; }
+        return new Sheet(x0, y0, x1, y1, "selection");
+    }
+
+    public static Result Export(Document doc, string path, string? fontPath = null, bool mono = false, Pick? pick = null)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         fontPath ??= TrueTypeFont.FindSystemFont() ?? throw new FileNotFoundException("no TrueType font (malgun.ttf) found");
         var font = TrueTypeFont.Load(fontPath); var pdf = new PdfWriter(font);
-        var infos = new List<PageInfo>(); var ents = doc.Entities.Where(e => !e.PaperSpace && Drawable(doc, e) && Visible(doc, e)).ToList();
-        var pageSheets = PageSheets(doc, ents, out bool detected);
+        var infos = new List<PageInfo>(); var ents = Printable(doc, pick); bool detected = false;
+        var all = pick?.Handles != null ? new List<Sheet> { SelectionSheet(doc, ents) } : PageSheets(doc, ents, out detected);
+        var pageSheets = pick?.Labels == null ? all : all.Where(s => pick.Labels.Contains(s.Label, StringComparer.OrdinalIgnoreCase)).ToList();
+        if (pageSheets.Count == 0) throw new InvalidOperationException("no page to export");
         int texts = 0;
         foreach (var sheet in pageSheets)
         {
-            var (ctx, info) = RenderSheet(doc, pdf, sheet, ents, mono, pageSheets);
+            var (ctx, info) = RenderSheet(doc, pdf, sheet, ents, mono, all);
             texts += info.Texts; infos.Add(info);
         }
         var bytes = pdf.Build(Path.GetFileNameWithoutExtension(doc.Path));
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!); File.WriteAllBytes(path, bytes);
-        return new Result(path, pageSheets.Count, pageSheets, detected, sw.Elapsed.TotalMilliseconds, texts, fontPath) { PageInfos = infos };
+        return new Result(path, pageSheets.Count, pageSheets, detected, sw.Elapsed.TotalMilliseconds, texts, fontPath) { PageInfos = infos, AllSheets = all };
     }
 
     /// <summary>The pages of the merged PDF: the detected sheets (or the whole drawing as one sheet), plus a "rest" page for content outside every sheet.</summary>
@@ -138,7 +162,7 @@ public static class DrawingPdf
     public static int ExportPerSheet(Document doc, string mainPath, Result res)
     {
         int n = 0; string dir = Path.GetDirectoryName(Path.GetFullPath(mainPath))!, stem = Path.GetFileNameWithoutExtension(mainPath);
-        foreach (var s in res.Sheets) { if (s.Label == "rest") continue; ExportSheet(doc, Path.Combine(dir, stem + "__" + s.Label + ".pdf"), s, res.FontPath, pages: res.Sheets); n++; }
+        foreach (var s in res.Sheets) { if (s.Label == "rest") continue; ExportSheet(doc, Path.Combine(dir, stem + "__" + s.Label + ".pdf"), s, res.FontPath, pages: res.AllSheets); n++; }
         return n;
     }
     /// <summary>One file of a PDF export set: kind = merged (all sheet pages) | sheet (one sheet) | overview (whole model space on one page).</summary>
@@ -149,19 +173,19 @@ public static class DrawingPdf
     /// (paper chosen like a sheet). Each part can be switched off; with no sheet detected the merged file is the extents page.
     /// <paramref name="collapseSingle"/> (draft5b): when the merged PDF has a single page (one sheet and no rest, or no sheet detected) the per-page and
     /// overview files would repeat it, so only the merged file is written. Callers that name the parts explicitly (CLI flags) pass false.</summary>
-    public static (Result? merged, List<OutFile> files) ExportSet(Document doc, string mainPath, bool merged = true, bool sheets = true, bool overview = true, string? fontPath = null, bool collapseSingle = false, bool mono = false)
+    public static (Result? merged, List<OutFile> files) ExportSet(Document doc, string mainPath, bool merged = true, bool sheets = true, bool overview = true, string? fontPath = null, bool collapseSingle = false, bool mono = false, Pick? pick = null)
     {
         var files = new List<OutFile>(); Result? res = null;
         string dir = Path.GetDirectoryName(Path.GetFullPath(mainPath))!, stem = Path.GetFileNameWithoutExtension(mainPath);
         Directory.CreateDirectory(dir);
         fontPath ??= TrueTypeFont.FindSystemFont() ?? throw new FileNotFoundException("no TrueType font (malgun.ttf) found");
-        if (merged) { res = Export(doc, mainPath, fontPath, mono); files.Add(new OutFile(Path.GetFullPath(mainPath), "merged", res.Pages, string.Join("/", res.PageInfos.Select(p => p.Paper).Distinct()))); }
+        if (merged) { res = Export(doc, mainPath, fontPath, mono, pick); files.Add(new OutFile(Path.GetFullPath(mainPath), "merged", res.Pages, string.Join("/", res.PageInfos.Select(p => p.Paper).Distinct()))); }
         if (collapseSingle && res != null && res.Pages == 1) { sheets = false; overview = false; }
         if (sheets)
         {
             // one file per page of the merged PDF: sheets name__001 …, the content outside the sheets name__rest, an undetected drawing name__001
-            var list = res?.Sheets ?? PageSheets(doc, doc.Entities.Where(e => !e.PaperSpace && Drawable(doc, e) && Visible(doc, e)).ToList(), out _);
-            foreach (var s in list) { string label = s.Label is { Length: > 0 } l ? l : "001"; string p = Path.Combine(dir, stem + "__" + label + ".pdf"); ExportSheet(doc, p, s, fontPath, mono, list); files.Add(new OutFile(p, "sheet", 1, ChoosePaper(doc, s).name)); }
+            var all = res?.AllSheets ?? Pages(doc); var list = res?.Sheets ?? (pick?.Labels == null ? all : all.Where(s => pick.Labels.Contains(s.Label, StringComparer.OrdinalIgnoreCase)).ToList());
+            foreach (var s in list) { string label = s.Label is { Length: > 0 } l ? l : "001"; string p = Path.Combine(dir, stem + "__" + label + ".pdf"); ExportSheet(doc, p, s, fontPath, mono, all); files.Add(new OutFile(p, "sheet", 1, ChoosePaper(doc, s).name)); }
         }
         if (overview)
         {
@@ -174,7 +198,7 @@ public static class DrawingPdf
     static void ExportSheet(Document doc, string path, Sheet sheet, string fontPath, bool mono = false, List<Sheet>? pages = null)
     {
         var font = TrueTypeFont.Load(fontPath); var pdf = new PdfWriter(font);
-        var ents = doc.Entities.Where(e => !e.PaperSpace && Drawable(doc, e) && Visible(doc, e)).ToList();
+        var ents = Printable(doc);
         RenderSheet(doc, pdf, sheet, ents, mono, pages);
         File.WriteAllBytes(path, pdf.Build(Path.GetFileNameWithoutExtension(path)));
     }

@@ -210,13 +210,15 @@ export class CanvasView {
     this.lastRight = menu ? 'menu' : 'enter'; return this.lastRight;
   }
   lastRight: 'enter' | 'menu' | '' = '';
+  /** Context menu: print only the selected objects. */
+  onPdfSelection: (() => void) | null = null;
   openMenu(s: Pt) {
     this.closeMenu(); const idle = this.tool === 'select';
-    const items: [string, string][] = idle ? [['repeat', `${L('Repeat', '반복')} ${this.lastTool.toUpperCase()}`], ['zoomext', L('Zoom extents (Z E)', '전체 보기 (Z E)')], ['zoomprev', L('Previous view (Z P)', '이전 보기 (Z P)')], ['selectall', L('Select all (Ctrl+A)', '전체 선택 (Ctrl+A)')]] : [['enter', L('Confirm (Enter)', '확정 (Enter)')], ['cancel', L('Cancel (Esc)', '취소 (Esc)')], ['zoomext', L('Zoom extents (Z E)', '전체 보기 (Z E)')]];
+    const items: [string, string][] = idle ? [['repeat', `${L('Repeat', '반복')} ${this.lastTool.toUpperCase()}`], ['zoomext', L('Zoom extents (Z E)', '전체 보기 (Z E)')], ['zoomprev', L('Previous view (Z P)', '이전 보기 (Z P)')], ['selectall', L('Select all (Ctrl+A)', '전체 선택 (Ctrl+A)')], ...(this.selection.size ? [['pdfsel', L(`Export ${this.selection.size} selected to PDF`, `선택한 ${this.selection.size}개만 PDF로`)] as [string, string]] : [])] : [['enter', L('Confirm (Enter)', '확정 (Enter)')], ['cancel', L('Cancel (Esc)', '취소 (Esc)')], ['zoomext', L('Zoom extents (Z E)', '전체 보기 (Z E)')]];
     const m = h(`<div class="ctxmenu">${items.map(([k, t]) => `<button type="button" data-m="${k}">${t}</button>`).join('')}</div>`);
     m.style.left = s[0] + 'px'; m.style.top = s[1] + 'px';
     m.addEventListener('pointerdown', ev => ev.stopPropagation());
-    m.addEventListener('click', ev => { const k = ((ev.target as HTMLElement).closest('[data-m]') as HTMLElement | null)?.dataset.m; this.closeMenu(); if (k === 'repeat') this.run(this.lastTool); else if (k === 'enter') this.enter(); else if (k === 'cancel') this.cancel(); else if (k === 'zoomext') this.zoomExtents(); else if (k === 'zoomprev') this.zoomPrevious(); else if (k === 'selectall') this.run('selectall'); this.wrap.focus(); });
+    m.addEventListener('click', ev => { const k = ((ev.target as HTMLElement).closest('[data-m]') as HTMLElement | null)?.dataset.m; this.closeMenu(); if (k === 'repeat') this.run(this.lastTool); else if (k === 'enter') this.enter(); else if (k === 'cancel') this.cancel(); else if (k === 'zoomext') this.zoomExtents(); else if (k === 'zoomprev') this.zoomPrevious(); else if (k === 'selectall') this.run('selectall'); else if (k === 'pdfsel') this.onPdfSelection?.(); this.wrap.focus(); });
     this.wrap.append(m); this.menuEl = m;
   }
   closeMenu() { this.menuEl?.remove(); this.menuEl = null; }

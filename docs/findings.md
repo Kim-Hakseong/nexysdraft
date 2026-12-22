@@ -271,3 +271,11 @@
 - 보고 도면의 틀은 폭 344인데 간격은 334.7이라 옆 시트끼리 9.3씩 겹친다. 상자로 자르기만 하면 이웃 틀의 세로선이 안쪽에 남으므로, 이웃 시트 안에 온전히 든 객체는 그 쪽에서 뺀다. 큰 시트 안에 놓인 작은 시트(002 안의 003 …)는 큰 시트의 내용이라 그대로 그린다.
 - 시트 경계를 정말 넘는 객체는 양쪽 쪽에 경계까지 그린다(클리핑). 글자는 자르지 않고 가운데가 있는 시트에만 둔다. 상자 밖의 글자는 PDF에 쓰지 않는다(보이지 않는 글자가 검색되는 것을 막음).
 - "나머지" 쪽에서는 그 범위에 일부만 걸친 시트의 내용을 뺀다. 통째로 들어 있는 시트는 전처럼 함께 보인다.
+
+## draft5u — 저장이 안 되거나 AutoCAD가 거부하는 DWG/DXF, PDF 쪽 순서 (2026-12-22, 확정: 보고 도면, TrueView 2027 콘솔에서 객체 종류별 분리)
+- STYLE 이름은 유일하지 않을 수 있다(모양 파일 스타일이 "Standard"로 나온다). R2000은 이름마다 하나만 쓰고, 빠진 핸들을 가리키는 참조(DIMSTYLE 340 등)는 남긴 것으로 옮긴다. 끊긴 340 하나로 AutoCAD가 DWG 전체를 거부한다.
+- DIMENSION 그룹 12는 AcDbDimension 안(11 다음)에 와야 한다. AcDbAlignedDimension 뒤에 두면 AutoCAD가 DXF를 버린다("Unexpected DXF group code: 12").
+- REGION의 SAT 줄은 온전해야 한다(끊긴 줄은 "Cannot restore object from ShapeManager representation"). dxf2dwg가 만든 REGION은 하나만 있어도 AutoCAD가 DWG를 거부하므로 DWG에는 외곽선(LWPOLYLINE)으로 쓴다. DXF에는 REGION으로 남는다.
+- 저장본 검사는 LibreDWG·nanoCAD로 다시 여는 것으로는 부족하다. 위 네 가지는 우리 프로그램에서는 모두 정상으로 열렸다.
+- TrueView 창 검사(tools/trueview_gui.ps1)는 DOTNET_ROOT가 설정돼 있으면 ".NET Installation Required"가 떠서 도면을 열지 않는다 — unset 하고 실행한다.
+- PDF 쪽 순서: 큰 시트 → 그 안의 작은 시트. 나란한 시트는 줄 단위(왼→오, 위→아래)가 기본이고, 시트에 적힌 번호("AI1", "TC01~08", "3/12")가 세로로 더 잘 이어지면 세로 단위.

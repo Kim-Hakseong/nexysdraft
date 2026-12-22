@@ -386,6 +386,9 @@ public sealed class Document
     public List<Layer> Layers = new();
     public List<LineType> Linetypes = new();
     public List<TextStyle> Styles = new();
+    /// <summary>One text style per name (draft5u). A drawing can hold several STYLE records of one name — LibreDWG gives shape files the name
+    /// "Standard", and pasted drawings bring same-named styles. Texts refer by name, so the first real text style counts (a shape file only when alone).</summary>
+    public List<TextStyle> TextStyles() => Styles.GroupBy(s => s.Name, StringComparer.OrdinalIgnoreCase).Select(g => g.FirstOrDefault(s => (s.Flags & 1) == 0) ?? g.First()).ToList();
     public Dictionary<string, Block> Blocks = new(StringComparer.OrdinalIgnoreCase);
     public List<string> BlockOrder = new();
     public List<Entity> Entities = new();

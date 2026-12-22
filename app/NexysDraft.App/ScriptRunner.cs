@@ -13,7 +13,7 @@ namespace NexysDraft.App;
 /// <c>NexysDraft.exe --script job.txt [--out dir] [--json]</c>: line-oriented commands without a window. Each line: a command and its
 /// arguments (coordinates as x,y). Results and errors (line number, reason) go to result.json in --out (default: the job file's folder) and,
 /// with --json, to stdout. Exit code 0 when every line succeeded, 1 otherwise, 2 when the job file could not be read.
-/// Commands: new | open PATH | save PATH(.dxf|.dwg) [--ver r2000|keep] [--no-image] [--no-fontfix] | pdf PATH [--merged] [--sheets] [--overview] [--mono] | select all|none|window X0,Y0 X1,Y1|crossing …|handles H1 H2 … | layer new NAME [COLOR] |
+/// Commands: new | open PATH | save PATH(.dxf|.dwg) [--ver r2000|keep] [--no-image] [--no-fontfix] | pdf PATH [--merged] [--sheets] [--overview] [--mono] [--pages 1,3-5,rest | --selection] | select all|none|window X0,Y0 X1,Y1|crossing …|handles H1 H2 … | layer new NAME [COLOR] |
 /// layer current NAME | layer set NAME on|off|frozen|thawed|locked|unlocked | l X0,Y0 X1,Y1 [X2,Y2 …] | pl [c] X,Y … | c CX,CY R | dli X0,Y0 X1,Y1 DX,DY [angle] |
 /// rec X0,Y0 X1,Y1 | a X1,Y1 X2,Y2 X3,Y3 | el X0,Y0 X1,Y1 HALF | pol N CX,CY R [c] | po X,Y | dt X,Y H TEXT | mt X,Y W H TEXT |
 /// layer new NAME [COLOR] [LINETYPE] | layer set NAME LINETYPE | lt LINETYPE (selection) | ltscale N | ddi CX,CY R [ANGLE] | dra CX,CY R [ANGLE] | dli … [--text "Ø<>"] |
@@ -52,6 +52,18 @@ public static class ScriptRunner
         if (json) { try { Console.OutputEncoding = Encoding.UTF8; } catch { } Console.WriteLine(text); }
         return code;
     }
+    /// <summary>"1,3-5,rest" → page labels 001, 003, 004, 005, rest.</summary>
+    static List<string> PageLabels(string list)
+    {
+        var r = new List<string>();
+        foreach (var t in list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (t.Equals("rest", StringComparison.OrdinalIgnoreCase)) { r.Add("rest"); continue; }
+            var m = t.Split('-'); if (m.Length > 2 || !int.TryParse(m[0], out int x) || !int.TryParse(m[^1], out int y) || x < 1 || y < x || y > 9999) throw new ArgumentException($"--pages: '{t}' is not a page number or range");
+            for (int i = x; i <= y; i++) r.Add(i.ToString("D3"));
+        }
+        return r;
+    }
     static string Arg(string[] a, string name, string dflt = "") { int i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : dflt; }
 
     static readonly Dictionary<string, string> Alias = new(StringComparer.OrdinalIgnoreCase) { ["line"] = "l", ["pline"] = "pl", ["circle"] = "c", ["move"] = "m", ["copy"] = "co", ["cp"] = "co", ["erase"] = "e", ["del"] = "e", ["rotate"] = "ro", ["mirror"] = "mi", ["offset"] = "o", ["stretch"] = "s", ["dimlinear"] = "dli", ["dim"] = "dli", ["dimdia"] = "ddi", ["dimdiameter"] = "ddi", ["dimrad"] = "dra", ["dimradius"] = "dra", ["h"] = "hatch", ["bhatch"] = "hatch", ["linetype"] = "lt", ["trim"] = "tr", ["extend"] = "ex", ["u"] = "undo", ["ed"] = "text", ["sel"] = "select" };
@@ -86,8 +98,12 @@ public static class ScriptRunner
                     // pdf PATH [--merged] [--sheets] [--overview]: no flag = all three (draft5 I3), collapsed to the merged file for a single-page drawing (draft5b); named flags are followed as given
                     bool fm = a.RemoveAll(x => x.Equals("--merged", StringComparison.OrdinalIgnoreCase)) > 0, fs = a.RemoveAll(x => x.Equals("--sheets", StringComparison.OrdinalIgnoreCase)) > 0, fo = a.RemoveAll(x => x.Equals("--overview", StringComparison.OrdinalIgnoreCase)) > 0;
                     bool mono = a.RemoveAll(x => x.Equals("--mono", StringComparison.OrdinalIgnoreCase)) > 0;   // every line and text black
-                    bool named = fm || fs || fo; if (!named) fm = fs = fo = true;
-                    string p = Path.GetFullPath(string.Join(" ", a)); Doc(); var r = e.ExportPdfAsync(p, fm, fs, fo, named, mono).GetAwaiter().GetResult() ?? throw new IOException(e.StatusText); var lp = e.LastPdf;
+                    bool sel1 = a.RemoveAll(x => x.Equals("--selection", StringComparison.OrdinalIgnoreCase)) > 0; int pi0 = a.FindIndex(x => x.Equals("--pages", StringComparison.OrdinalIgnoreCase)); DrawingPdf.Pick? pick = null;
+                    if (pi0 >= 0) { if (pi0 + 1 >= a.Count) throw new ArgumentException("--pages needs a list such as 1,3-5,rest"); pick = new(Labels: PageLabels(a[pi0 + 1])); a.RemoveRange(pi0, 2); }
+                    if (sel1) { if (pick != null) throw new ArgumentException("--pages and --selection cannot be combined"); if (sel.Count == 0) throw new InvalidOperationException("nothing is selected"); pick = new(Handles: sel.ToList()); }
+                    if (sel1 && (fs || fo)) throw new ArgumentException("--selection writes one page: no --sheets / --overview");
+                    bool named = fm || fs || fo; if (!named && pick != null) { fm = true; named = true; } if (!named) fm = fs = fo = true;
+                    string p = Path.GetFullPath(string.Join(" ", a)); Doc(); var r = e.ExportPdfAsync(p, fm, fs, fo, named, mono, pick).GetAwaiter().GetResult() ?? throw new IOException(e.StatusText); var lp = e.LastPdf;
                     var files = e.LastPdfFiles.Select(f => new { path = f.Path, kind = f.Kind, pages = f.Pages, paper = f.Paper }).ToList();
                     return new { path = p, files, fileCount = files.Count, note = e.LastPdfNote, pages = lp?.Pages ?? 0, sheets = lp?.Sheets.Count(s => s.Label != "rest") ?? 0, detected = lp?.SheetsDetected ?? false, texts = lp?.Texts ?? 0, ms = lp?.Ms ?? 0, paper = lp?.PageInfos.Select(pi => new { pi.Label, pi.Paper, pi.WidthMm, pi.HeightMm, pi.Basis, pi.Texts, minTextMm = Math.Round(pi.MinTextMm, 2), p10TextMm = Math.Round(pi.P10TextMm, 2), medianTextMm = Math.Round(pi.MedianTextMm, 2) }).ToList() };
                 }

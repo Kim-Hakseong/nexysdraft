@@ -114,13 +114,15 @@ public partial class MainWindow : Window
                     return null;
                 }
             case "saveDialog": if (args.TryGetProperty("fontCompat", out var fc) && (fc.ValueKind is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False)) Engine.FontCompat = fc.GetBoolean(); if (Bridge.S(args, "dxfVer") is { Length: > 0 } dv) Engine.DxfVersion = dv; return await SaveWithDialog(Bridge.B(args, "dwg"), Bridge.B(args, "noImage", false));
-            case "save": { if (Engine.Doc == null) return false; if (Engine.Doc.Path.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase) || Engine.Doc.Path.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase)) return await Engine.SaveAsync(Engine.Doc.Path); return await SaveWithDialog(false); }
+            case "save": { if (Engine.Doc == null) return false; if (Engine.Doc.Path.EndsWith(".dxf", StringComparison.OrdinalIgnoreCase) || Engine.Doc.Path.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase)) return await SaveOrTell(Engine.Doc.Path); return await SaveWithDialog(false); }
             case "exportPdfDialog":
                 {
                     if (Engine.Doc == null) return null;
-                    var dlg = new SaveFileDialog { Filter = "PDF|*.pdf", FileName = Path.GetFileNameWithoutExtension(Engine.Doc.Path == "" ? "untitled" : Engine.Doc.Path) + ".pdf" };
+                    var dlg = new SaveFileDialog { Filter = "PDF|*.pdf", FileName = Path.GetFileNameWithoutExtension(Engine.Doc.Path == "" ? "untitled" : Engine.Doc.Path) + (Bridge.PdfPick(args) is { } pk ? pk.Handles != null ? "_선택" : "_" + pk.Labels!.Count + "쪽" : "") + ".pdf" };
                     if (dlg.ShowDialog(this) != true) return null;
-                    return await Engine.ExportPdfAsync(dlg.FileName, mono: Bridge.B(args, "mono"));
+                    var made = await Engine.ExportPdfAsync(dlg.FileName, true, Bridge.B(args, "sheets", true), Bridge.B(args, "overview", true), args.TryGetProperty("sheets", out _), Bridge.B(args, "mono"), Bridge.PdfPick(args));
+                    if (made == null && Engine.Led == "error") MessageBox.Show(this, $"PDF를 만들지 못했습니다.\n\n{dlg.FileName}\n\n{Engine.StatusText}", AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return made;
                 }
             case "capture": { string path = args.GetProperty("path").GetString()!; await CaptureAsync(path); return path; }
             case "openUrl": { var u = Bridge.S(args, "url"); if (u.StartsWith("http")) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(u) { UseShellExecute = true }); return null; }
@@ -143,7 +145,15 @@ public partial class MainWindow : Window
         if (Engine.Doc == null) return false;
         var dlg = new SaveFileDialog { Filter = dwg ? "DWG (R2000, LibreDWG)|*.dwg|DXF|*.dxf" : "DXF|*.dxf|DWG (R2000, LibreDWG)|*.dwg", FileName = Path.GetFileNameWithoutExtension(Engine.Doc.Path == "" ? "untitled" : Engine.Doc.Path) + (dwg ? ".dwg" : ".dxf") };
         if (dlg.ShowDialog(this) != true) return false;
-        return await Engine.SaveAsync(dlg.FileName, null, noImage && dlg.FileName.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase));
+        return await SaveOrTell(dlg.FileName, noImage && dlg.FileName.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase));
+    }
+    /// <summary>Save, and when it fails say so in a window: the status bar text alone was overlooked and the user looked for a file that was never written (draft5u).</summary>
+    async Task<bool> SaveOrTell(string path, bool noImage = false)
+    {
+        bool ok = await Engine.SaveAsync(path, null, noImage);
+        if (!ok && Engine.Led == "error" && !SelfTest.Enabled)
+            MessageBox.Show(this, $"저장하지 못했습니다. 파일이 만들어지지 않았습니다.\n\n{path}\n\n{Engine.StatusText}", AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Warning);
+        return ok;
     }
 
     public async Task CaptureAsync(string path)

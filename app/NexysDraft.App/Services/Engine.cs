@@ -170,7 +170,7 @@ public sealed class Engine
 
     /// <param name="merged">name.pdf with every sheet as a page</param><param name="sheets">name__001.pdf … one file per detected sheet</param><param name="overview">name__overview.pdf, the whole model space on one page</param>
     /// <param name="explicitParts">the caller named the parts (CLI flags): no single-sheet collapse</param>
-    public async Task<string?> ExportPdfAsync(string pdfPath, bool merged = true, bool sheets = true, bool overview = true, bool explicitParts = false, bool mono = false)
+    public async Task<string?> ExportPdfAsync(string pdfPath, bool merged = true, bool sheets = true, bool overview = true, bool explicitParts = false, bool mono = false, DrawingPdf.Pick? pick = null)
     {
         if (Doc == null) return null;
         try
@@ -178,7 +178,7 @@ public sealed class Engine
             AutoSizeText();
             SetStatus("Exporting PDF …", "busy"); var docRef = Doc; var sw = Stopwatch.StartNew();
             bool collapse = !explicitParts && merged && (sheets || overview);
-            var (res, files) = await Task.Run(() => DrawingPdf.ExportSet(docRef, pdfPath, merged, sheets, overview, null, collapse, mono));
+            var (res, files) = await Task.Run(() => DrawingPdf.ExportSet(docRef, pdfPath, merged, sheets, overview, null, collapse, mono, pick));
             LastPdf = res; LastPdfFiles.Clear(); LastPdfFiles.AddRange(files);
             LastPdfNote = collapse && res != null && res.Pages == 1 ? "single sheet — merged only" : "";
             string list = string.Join(", ", files.Select(f => $"{Path.GetFileName(f.Path)} ({f.Pages} p, {f.Paper})"));
@@ -186,6 +186,12 @@ public sealed class Engine
             return files.Count > 0 ? files[0].Path : null;
         }
         catch (Exception ex) { Diag.Trace("pdf failed " + ex); SetStatus("PDF export failed: " + ex.Message, "error"); return null; }
+    }
+    /// <summary>The pages the drawing prints as, for the PDF dialog.</summary>
+    public async Task<object?> PdfPagesAsync()
+    {
+        if (Doc == null) return null; AutoSizeText(); var d = Doc;
+        return await Task.Run(() => (object?)DrawingPdf.Pages(d).Select(s => { var p = DrawingPdf.ChoosePaper(d, s); return new { label = s.Label, x0 = s.X0, y0 = s.Y0, x1 = s.X1, y1 = s.Y1, paper = p.name, w = p.wMm, h = p.hMm }; }).ToList());
     }
     public List<DrawingPdf.OutFile> LastPdfFiles { get; } = new();
     /// <summary>"single sheet — merged only" when the set collapsed to the merged file, else "".</summary>

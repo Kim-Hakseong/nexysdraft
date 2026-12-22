@@ -17,7 +17,7 @@ public sealed class DxfWriter
     /// <summary>R2000 mode: write the full AutoCAD-style OBJECTS skeleton (layouts, plot settings, mline style). Off by default — see the OBJECTS note in BuildR2000.</summary>
     public static bool FullObjects { get; set; }
     bool _fullObjects = FullObjects;
-    Dictionary<string, FontFix>? _fontFixes;
+    Dictionary<string, FontFix>? _fontFixes; List<TextStyle>? _textStyles;
     bool _dropImages;
     /// <summary>R2000 mode: hatch loops as tessellated polyline loops and dimension blocks written explicitly (dxf2dwg 0.14 drops edge-type hatch boundaries — docs/libredwg.md).</summary>
     public static bool HatchAsPolylineLoops { get; set; } = true;
@@ -36,7 +36,7 @@ public sealed class DxfWriter
     /// opens in AutoCAD (draft5d). The R2000 DXF handed to dxf2dwg keeps the bare root dictionary (null = <see cref="FullObjects"/>).</param>
     public static List<string> Write(Document doc, string path, Mode mode, IReadOnlyList<FontFix>? fontFixes = null, bool dropImages = false, bool? fullObjects = null)
     {
-        var w = new DxfWriter(doc, mode) { _fontFixes = fontFixes?.ToDictionary(f => f.Style, StringComparer.OrdinalIgnoreCase), _dropImages = dropImages, _fullObjects = fullObjects ?? FullObjects };
+        var w = new DxfWriter(doc, mode) { _fontFixes = fontFixes?.GroupBy(f => f.Style, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase), _textStyles = doc.TextStyles(), _dropImages = dropImages, _fullObjects = fullObjects ?? FullObjects };
         var bytes = w.Build();
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         File.WriteAllBytes(path, bytes);
@@ -45,8 +45,20 @@ public sealed class DxfWriter
     public static byte[] Bytes(Document doc, Mode mode, out List<string> warnings) { var w = new DxfWriter(doc, mode); var b = w.Build(); warnings = w.Warnings; return b; }
 
     // ------------------------------------------------------------------ primitives
+    /// <summary>R2000 writes one record per style / layer name (draft5u); references to a record left out go to the one kept — a DIMSTYLE whose 340
+    /// names a missing style makes AutoCAD refuse the whole DWG.</summary>
+    Dictionary<string, string>? _moved;
+    Dictionary<string, string> MovedHandles()
+    {
+        var m = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var k in _doc.TextStyles()) foreach (var s in _doc.Styles) if (!ReferenceEquals(s, k) && s.Handle != "" && k.Handle != "" && s.Name.Equals(k.Name, StringComparison.OrdinalIgnoreCase)) m[s.Handle] = k.Handle;
+        foreach (var g in _doc.Layers.GroupBy(l => l.Name, StringComparer.OrdinalIgnoreCase)) foreach (var l in g.Skip(1)) if (l.Handle != "" && g.First().Handle != "") m[l.Handle] = g.First().Handle;
+        return m;
+    }
+
     void W(int code, string value)
     {
+        if (_mode == Mode.R2000 && (code is >= 330 and < 370 || code == 1005) && (_moved ??= MovedHandles()).TryGetValue(value, out var kept)) value = kept;
         var c = Encoding.ASCII.GetBytes(code.ToString(CultureInfo.InvariantCulture).PadLeft(3) + "\r\n"); _ms.Write(c, 0, c.Length);
         var v = DxfCodec.Encode(value, _enc); _ms.Write(v, 0, v.Length); _ms.WriteByte(13); _ms.WriteByte(10);
     }
@@ -56,15 +68,15 @@ public sealed class DxfWriter
     void Raw(IEnumerable<Group> gs) { foreach (var g in gs) if (Ok(g.Code)) W(g.Code, g.Value); }
     /// <summary>R2000: copy a record without its 102 groups (xdictionary / reactors point at OBJECTS the R2000 writer does not write).</summary>
     void RawNo102(IEnumerable<Group> gs) { bool inside = false; foreach (var g in gs) { if (g.Code == 102) { inside = !g.Value.StartsWith("}"); continue; } if (!inside && Ok(g.Code)) W(g.Code, g.Value); } }
-    int _imagesLeftOut; string? _plotStyle;
+    int _outlined; int _imagesLeftOut; string? _plotStyle;
     bool Ok(int code) => _mode != Mode.R2000 || !(code is >= 420 and <= 449 || code is 347 or 348 or 284 or 390 or 430 or 440);
 
     byte[] Build()
     {
         if (_mode == Mode.R2000)
         {
-            _acadHandle = AcadXdataHandle; _imagesLeftOut = 0; BuildR2000();
-            if (Count(_ms.ToArray(), "\r\n  5\r\n" + AcadXdataHandle + "\r\n") + Count(_ms.ToArray(), "\r\n105\r\n" + AcadXdataHandle + "\r\n") > 1) { _acadHandle = null; _ms = new MemoryStream(); _imagesLeftOut = 0; BuildR2000(); Warnings.Add("handle 12 is taken: xdata of the ACAD application (text style families) may not survive dxf2dwg"); }
+            _acadHandle = AcadXdataHandle; _imagesLeftOut = 0; _outlined = 0; BuildR2000();
+            if (Count(_ms.ToArray(), "\r\n  5\r\n" + AcadXdataHandle + "\r\n") + Count(_ms.ToArray(), "\r\n105\r\n" + AcadXdataHandle + "\r\n") > 1) { _acadHandle = null; _ms = new MemoryStream(); _imagesLeftOut = 0; _outlined = 0; BuildR2000(); Warnings.Add("handle 12 is taken: xdata of the ACAD application (text style families) may not survive dxf2dwg"); }
         }
         else BuildPreserve();
         // draft5f: *Model_Space must sit at handle 1F. LibreDWG dxf2dwg starts every DWG with its own *Model_Space record at 1F; when the
@@ -76,6 +88,7 @@ public sealed class DxfWriter
             var swapped = SwapHandles(_ms.ToArray(), _msHandle, ModelSpaceCanonical);
             _ms = new MemoryStream(); _ms.Write(swapped, 0, swapped.Length);
         }
+        if (_outlined > 0) Warnings.Add($"{_outlined} REGION/solid saved as outlines (a DXF keeps them)");
         if (_imagesLeftOut > 0) Warnings.Add($"{_imagesLeftOut} IMAGE left out (R2000 does not carry the image definitions)");
         return _ms.ToArray();
     }
@@ -191,14 +204,15 @@ public sealed class DxfWriter
         }   // R2000: always regenerated — raw LibreDWG LTYPE/STYLE entries make dxf2dwg write a DWG that ODA rejects silently (0-byte output, work/oda/exp5 v7e)
         W(0, "ENDTAB");
         // LAYER
-        W(0, "TABLE"); W(2, "LAYER"); W(5, _tLayer); W(330, "0"); W(100, "AcDbSymbolTable"); W(70, _doc.Layers.Count + 1);
+        var layers = _doc.Layers.DistinctBy(l => l.Name, StringComparer.OrdinalIgnoreCase).ToList(); var styles = _doc.TextStyles();   // a table must not hold one name twice
+        W(0, "TABLE"); W(2, "LAYER"); W(5, _tLayer); W(330, "0"); W(100, "AcDbSymbolTable"); W(70, layers.Count + 1);
         if (!_doc.Layers.Any(l => l.Name == "0")) WriteLayer(new Layer { Name = "0", Handle = _doc.NewHandle(), Dirty = true }, _tLayer);
-        foreach (var l in _doc.Layers) WriteLayer(l, _tLayer);
+        foreach (var l in layers) WriteLayer(l, _tLayer);
         W(0, "ENDTAB");
         // STYLE
-        W(0, "TABLE"); W(2, "STYLE"); W(5, _tStyle); W(330, "0"); W(100, "AcDbSymbolTable"); W(70, _doc.Styles.Count + 1);
+        W(0, "TABLE"); W(2, "STYLE"); W(5, _tStyle); W(330, "0"); W(100, "AcDbSymbolTable"); W(70, styles.Count + 1);
         if (!_doc.Styles.Any(s => s.Name.Equals("Standard", StringComparison.OrdinalIgnoreCase))) WriteStyle(new TextStyle { Name = "Standard", Font = "txt", Handle = _doc.NewHandle() }, _tStyle);
-        foreach (var s in _doc.Styles) EmitStyle(s, _tStyle, false);
+        foreach (var s in styles) EmitStyle(s, _tStyle, false);
         W(0, "ENDTAB");
         W(0, "TABLE"); W(2, "VIEW"); W(5, _tView); W(330, "0"); W(100, "AcDbSymbolTable"); W(70, 0); W(0, "ENDTAB");
         W(0, "TABLE"); W(2, "UCS"); W(5, _tUcs); W(330, "0"); W(100, "AcDbSymbolTable"); W(70, 0); W(0, "ENDTAB");
@@ -390,7 +404,7 @@ public sealed class DxfWriter
     /// <summary>Style as written: the font-compat replacement when one is planned for it.</summary>
     void EmitStyle(TextStyle s, string tableHandle, bool preserveRaw)
     {
-        if (_fontFixes != null && _fontFixes.TryGetValue(s.Name, out var f)) { WriteStyle(FontCompat.Applied(s, f), tableHandle); return; }
+        if (_fontFixes != null && _fontFixes.TryGetValue(s.Name, out var f) && (_textStyles == null || _textStyles.Contains(s))) { WriteStyle(FontCompat.Applied(s, f), tableHandle); return; }
         if (preserveRaw && s.Raw != null) Raw(s.Raw); else WriteStyle(s, tableHandle);
     }
     void WriteBlockRecord(Block b, string tableHandle, string? layout)
@@ -446,7 +460,21 @@ public sealed class DxfWriter
         if (e is Unknown un)
         {
             if (un.Raw == null) return;
-            if (_mode == Mode.R2000) RawNo102(un.Raw); else Raw(un.Raw); if (un.Children != null) foreach (var c in un.Children) Raw(c); if (un.SeqendRaw != null) Raw(un.SeqendRaw);
+            // a DWG with even one REGION from dxf2dwg is refused by AutoCAD (TrueView 2027, draft5u): the DWG gets its outline instead
+            if (_mode == Mode.R2000 && !_fullObjects && un.DxfName is ("REGION" or "3DSOLID" or "BODY"))
+            {
+                _outlined++;
+                if (Geometry.UnknownShapes.Of(un, _doc) is { } shape)
+                    foreach (var l in shape.Lines)
+                    {
+                        var pl = new LwPolyline { Handle = _doc.NewHandle(), Layer = un.Layer, Color = un.Color, Linetype = un.Linetype, PaperSpace = un.PaperSpace };
+                        for (int i = 0; i + 1 < l.Length; i += 2) pl.Vertices.Add(new PVertex { X = l[i], Y = l[i + 1] });
+                        if (pl.Vertices.Count > 1) WriteEntity(pl, owner);
+                    }
+                return;
+            }
+            if (_mode == Mode.R2000 && un.DxfName is ("REGION" or "3DSOLID" or "BODY")) RawNo102(Geometry.UnknownShapes.WholeSat(un.Raw));
+            else if (_mode == Mode.R2000) RawNo102(un.Raw); else Raw(un.Raw); if (un.Children != null) foreach (var c in un.Children) Raw(c); if (un.SeqendRaw != null) Raw(un.SeqendRaw);
             return;
         }
         if (string.IsNullOrEmpty(e.Handle)) e.Handle = _doc.NewHandle();
@@ -548,12 +576,12 @@ public sealed class DxfWriter
                 }
             case Dimension d:
                 {
-                    W(100, "AcDbDimension"); if (d.Block != "") W(2, d.Block); P(10, d.DefPoint); P(11, d.TextMid); W(70, d.Type); W(71, d.Attach); W(72, d.LineSpacingStyle == 0 ? 1 : d.LineSpacingStyle); W(41, d.LineSpacing); if (d.HasMeasurement) W(42, d.Measurement);
+                    W(100, "AcDbDimension"); if (d.Block != "") W(2, d.Block); P(10, d.DefPoint); P(11, d.TextMid); if (d.Kind <= 1 && d.Insert != default) P(12, d.Insert); /* here, not after AcDbAlignedDimension: AutoCAD discards the DXF there (draft5u) */ W(70, d.Type); W(71, d.Attach); W(72, d.LineSpacingStyle == 0 ? 1 : d.LineSpacingStyle); W(41, d.LineSpacing); if (d.HasMeasurement) W(42, d.Measurement);
                     if (d.Text != "") W(1, d.Text); if (d.TextRotation != 0) W(53, d.TextRotation); if (d.HorizDir != 0) W(51, d.HorizDir); W(3, d.Style);
                     switch (d.Kind)
                     {
-                        case 0: W(100, "AcDbAlignedDimension"); if (d.Insert != default) P(12, d.Insert); P(13, d.P13); P(14, d.P14); W(50, d.Rotation); if (d.ObliqueAngle != 0) W(52, d.ObliqueAngle); W(100, "AcDbRotatedDimension"); break;
-                        case 1: W(100, "AcDbAlignedDimension"); if (d.Insert != default) P(12, d.Insert); P(13, d.P13); P(14, d.P14); if (d.ObliqueAngle != 0) W(52, d.ObliqueAngle); break;
+                        case 0: W(100, "AcDbAlignedDimension"); P(13, d.P13); P(14, d.P14); W(50, d.Rotation); if (d.ObliqueAngle != 0) W(52, d.ObliqueAngle); W(100, "AcDbRotatedDimension"); break;
+                        case 1: W(100, "AcDbAlignedDimension"); P(13, d.P13); P(14, d.P14); if (d.ObliqueAngle != 0) W(52, d.ObliqueAngle); break;
                         case 2: W(100, "AcDb2LineAngularDimension"); P(13, d.P13); P(14, d.P14); P(15, d.P15); P(16, d.P16); break;
                         case 3: W(100, "AcDbDiametricDimension"); P(15, d.P15); W(40, d.LeaderLen); break;
                         case 4: W(100, "AcDbRadialDimension"); P(15, d.P15); W(40, d.LeaderLen); break;
@@ -565,9 +593,11 @@ public sealed class DxfWriter
             case Solid s: W(100, s.Name == "3DFACE" ? "AcDbFace" : "AcDbTrace"); P(10, s.P0); P(11, s.P1); P(12, s.P2); P(13, s.P3); if (s.Thickness != 0) W(39, s.Thickness); break;
             case Point pt: W(100, "AcDbPoint"); P(10, pt.Pos); if (pt.Angle != 0) W(50, pt.Angle); break;
             case Spline sp:
-                W(100, "AcDbSpline"); W(70, sp.Flags); W(71, sp.Degree); W(72, sp.Knots.Count); W(73, sp.Control.Count); W(74, sp.Fit.Count); W(42, sp.KnotTol); W(43, sp.CtrlTol); W(44, sp.FitTol);
+                W(100, "AcDbSpline"); W(70, sp.Weights.Count > 0 && _mode == Mode.R2000 && !_fullObjects ? sp.Flags | 28 : sp.Flags); /* dxf2dwg writes weights only with bit 16 set */ W(71, sp.Degree); W(72, sp.Knots.Count); W(73, sp.Control.Count); W(74, sp.Fit.Count); W(42, sp.KnotTol); W(43, sp.CtrlTol); W(44, sp.FitTol);
                 if (sp.HasTangents) { P(12, sp.StartTangent); P(13, sp.EndTangent); }
-                foreach (var k in sp.Knots) W(40, k); foreach (var wgt in sp.Weights) W(41, wgt); foreach (var c in sp.Control) P(10, c); foreach (var f in sp.Fit) P(11, f);
+                foreach (var k in sp.Knots) W(40, k); // a weight right after its point: dxf2dwg keeps only the last of weights written in a row, the others become 0 and AutoCAD refuses the DWG (draft5u)
+                for (int i = 0; i < sp.Control.Count; i++) { P(10, sp.Control[i]); if (i < sp.Weights.Count) W(41, sp.Weights[i]); }
+                foreach (var f in sp.Fit) P(11, f);
                 break;
         }
         Xdata(e);

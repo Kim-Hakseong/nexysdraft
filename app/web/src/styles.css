@@ -199,3 +199,18 @@ input::placeholder { color: var(--faint); }
 .toolbar .ptog.shown { color: var(--text); background: var(--panel-alt); }
 .toolbar .ptog:first-child { margin-right: 4px; }
 .toolbar .ptog:last-child { margin-left: 4px; }
+
+/* PDF export: page thumbnails (picked = panel-alt background + weight, left out = faded) */
+.pdf-opt .modal { width: min(900px, 88vw); max-height: 86vh; overflow: hidden; }
+.pdf-opt .tabs, .pdf-opt .bar { display: flex; align-items: center; gap: 8px; }
+.pdf-opt .bar .n { font-weight: 600; } .pdf-opt .bar .tip { margin-left: auto; color: var(--muted); font-size: 11px; }
+.pdf-opt .p-pages { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.pdf-opt .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; overflow: auto; align-content: start; min-height: 160px; }
+.pdf-opt .grid > p { grid-column: 1 / -1; color: var(--muted); }
+.pdf-opt canvas { display: block; width: 100%; background: #FFFFFF; border: 1px solid var(--border); box-sizing: border-box; }
+.pdf-opt .pg { padding: 8px; border-radius: 8px; cursor: pointer; opacity: 0.5; user-select: none; }
+.pdf-opt .pg.on { background: var(--panel-alt); opacity: 1; }
+.pdf-opt .cap { display: flex; align-items: center; gap: 5px; margin-top: 6px; font-size: 11px; } .pdf-opt .cap input { margin: 0; pointer-events: none; } .pdf-opt .cap i { margin-left: auto; font-style: normal; font-family: var(--mono); color: var(--muted); }
+.pdf-opt .p-sel { min-height: 0; } .pdf-opt .p-sel canvas { width: auto; height: min(46vh, 420px); max-width: 100%; margin: 0 auto 8px; }
+.pdf-opt .opts, .pdf-opt .extra { display: flex; flex-direction: column; gap: 6px; } .pdf-opt .opt { display: flex; gap: 8px; align-items: center; font-size: 12px; }
+.pdf-opt .tabs, .pdf-opt .opts, .pdf-opt .btns, .pdf-opt h3 { flex: none; }

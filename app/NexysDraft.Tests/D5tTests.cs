@@ -87,4 +87,30 @@ public class D5tTests
         var (sheets, files) = Export(d, "stickout");
         Assert.Equal(H + 6, Points(files[0], sheets[0], DrawingPdf.MmPerUnit(d, sheets[0]) * 72 / 25.4).Max(p => p.y), 0);
     }
+
+    // ------------------------------------------------------------------ draft5u: picked pages, selected objects
+    [Fact]
+    public void Only_The_Picked_Pages_Are_Written_And_Still_Without_Neighbours()
+    {
+        var d = Make(); string dir = Path.Combine(Samples.WorkDir("d5t"), "pick"); Directory.CreateDirectory(dir);
+        Assert.Equal(new[] { "001", "002", "003", "004" }, DrawingPdf.Pages(d).Select(s => s.Label));
+        var (res, outs) = DrawingPdf.ExportSet(d, Path.Combine(dir, "p.pdf"), true, true, false, pick: new(Labels: new[] { "004", "002" }));
+        Assert.Equal(2, res!.Pages); Assert.Equal(4, res.AllSheets.Count); Assert.Equal(new[] { "p.pdf", "p__002.pdf", "p__004.pdf" }, outs.Select(o => Path.GetFileName(o.Path)));
+        foreach (var (o, s) in outs.Skip(1).Zip(res.Sheets)) Assert.All(Points(o.Path, s, DrawingPdf.MmPerUnit(d, s) * 72 / 25.4), p => Assert.True(p.x > -0.5 && p.x < W + 0.5 && p.y > -0.5 && p.y < H + 0.5));
+        if (PdfTests.PdfToText() != null) { var t = PdfTests.Extract(outs[0].Path); Assert.Contains("SHEET2", t); Assert.Contains("SHEET4", t); Assert.DoesNotContain("SHEET1", t); Assert.DoesNotContain("SHEET3", t); }
+        Assert.Throws<InvalidOperationException>(() => DrawingPdf.Export(d, Path.Combine(dir, "none.pdf"), pick: new(Labels: new[] { "099" })));
+    }
+
+    [Fact]
+    public void Only_The_Selected_Objects_Are_Printed_Fitted_To_One_Page()
+    {
+        var d = Make(); string p = Path.Combine(Samples.WorkDir("d5t"), "sel.pdf");
+        var ids = d.Entities.Where(e => e is Circle c && c.Center.X < 120 && c.Center.Y > 0 || e is Text { Value: "SHEET1" }).Select(e => e.Handle).ToList(); Assert.Equal(3, ids.Count);
+        var r = DrawingPdf.Export(d, p, pick: new(Handles: ids)); Assert.Equal(1, r.Pages); Assert.Equal(1, r.Texts);
+        var s = r.Sheets.Single(); Assert.Equal(50, s.X0, 3); Assert.Equal(160, s.Y1, 3);
+        if (PdfTests.PdfToText() != null) { var t = PdfTests.Extract(p); Assert.Contains("SHEET1", t); Assert.DoesNotContain("LOW1", t); }
+        d.Entities.Add(new Line { P0 = new V3(0, 900), P1 = new V3(50, 900), Handle = "FFFF", Layer = "0" });
+        Assert.Equal(1, DrawingPdf.Export(d, p, pick: new(Handles: new[] { "FFFF" })).Pages);   // a flat selection still gives a page
+        Assert.Throws<InvalidOperationException>(() => DrawingPdf.Export(d, p, pick: new(Handles: new[] { "NOPE" })));
+    }
 }

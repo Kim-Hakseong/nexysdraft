@@ -66,6 +66,8 @@ public sealed class Bridge
     }
     void Reply(int id, bool ok, object? result) { if (id >= 0) Post(new { ev = "reply", id, ok, result }); }
 
+    /// <summary>pages: ["001", "rest"] or ids: ["1A2", …] of a PDF request; neither = the whole drawing.</summary>
+    public static Core.Pdf.DrawingPdf.Pick? PdfPick(JsonElement r) => SL(r, "ids") is { Count: > 0 } ids ? new(Handles: ids) : SL(r, "pages") is { Count: > 0 } pages ? new(Labels: pages) : null;
     public static string S(JsonElement r, string k, string d = "") => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? d : d;
     public static int I(JsonElement r, string k, int d = 0) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : d;
     public static double D(JsonElement r, string k, double d = 0) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : d;
@@ -87,7 +89,8 @@ public sealed class Bridge
             case "new": e.New(); return null;   // no question asked (tests, scripts); the UI goes through the host command newDrawing
             case "save.cancel": e.CancelSave(); return null;
             case "saveTo": return e.SaveAsync(S(r, "path")).ContinueWith(t => (object?)t.Result, TaskScheduler.FromCurrentSynchronizationContext());
-            case "exportPdfTo": return e.ExportPdfAsync(S(r, "path"), mono: B(r, "mono")).ContinueWith(t => (object?)t.Result, TaskScheduler.FromCurrentSynchronizationContext());
+            case "pdfPages": return e.PdfPagesAsync();
+            case "exportPdfTo": return e.ExportPdfAsync(S(r, "path"), true, B(r, "sheets", true), B(r, "overview", true), r.TryGetProperty("sheets", out _), B(r, "mono"), PdfPick(r)).ContinueWith(t => (object?)t.Result, TaskScheduler.FromCurrentSynchronizationContext());
             case "lossWarnings": return e.LossWarnings();
             case "check": { var ck = e.Check(); return ck == null ? null : new { dwgOk = ck.DwgOk, recommended = ck.Recommended, planB = ck.PlanB, estimateSeconds = ck.EstimateSeconds, items = ck.Items.Select(i => new { kind = i.Kind, count = i.Count, detail = i.Detail, blocking = i.Blocking, recommendDxf = i.RecommendDxf, handles = i.Handles }).ToList(), fontFixes = ck.FontFixes.Select(f => new { style = f.Style, oldFont = f.OldFont, newFont = f.NewFamily + (f.NewFile != "" && f.Mode == Core.Dxf.FontCompatMode.C ? " (" + f.NewFile + ")" : "") }).ToList(), imageOnly = ck.ImageOnly, imageCount = ck.ImageCount, dxf = new { source = e.Doc!.Version, tooNew = Core.Dxf.DxfSave.TooNew(e.Doc), dflt = Core.Dxf.DxfSave.TooNew(e.Doc) ? "r2000" : "keep", limit = Core.Dxf.DxfSave.NanoCadNewest } }; }
             case "setFontCompat": e.FontCompat = B(r, "on", true); e.Touch(); return null;
