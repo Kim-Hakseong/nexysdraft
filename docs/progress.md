@@ -8,6 +8,7 @@
 | 보고 도면 34쪽 비교(0.4.19 → 수정본, 72 dpi): 시트 33쪽의 상자 밖 화소 최대 1,276 → 모두 0 | 확인 | scratch cmp |
 | 샘플 DWG 12개 신·구 PDF 비교: 쪽수 같음, 사라진 글자 0 | 확인 | scratch reg |
 | 셀프테스트 / dotnet test | PASS 96 · FAIL 0 / 86 통과 | |
+| v0.4.20 배포, 이 PC: Downloads\NexysDraft-v0.4.20-win64에 풀고 --register | 완료 | zip SHA256 8D13C768… |
 
 ## 2026-12-08 draft5s (DWG는 잘 열리는데 같은 도면의 DXF는 날짜 줄만 보임 — nanoCAD에서는 정상)
 | 항목 | 판정 | 근거 |
